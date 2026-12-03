@@ -284,6 +284,13 @@ impl<H: Host> Engine<H> {
 
     fn input(&mut self, ev: RawEvent) {
         let now = ev.at;
+        log::debug!(
+            "entrée {:?} mods={:?} capture={} barre={}",
+            ev.kind,
+            ev.mods,
+            self.block.capture.load(Ordering::Relaxed),
+            self.bar.view.open
+        );
         if self.block.capture.load(Ordering::Relaxed) {
             let spec = match ev.kind {
                 RawKind::Down(MainInput::Key(k)) if !vk::is_modifier(k) => Some(InputSpec::Key { vk: k, mods: ev.mods }),

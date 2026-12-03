@@ -152,6 +152,56 @@ async function cancelCapture(): Promise<void> {
   await invoke("cancel_capture");
 }
 
+// Quand la fenêtre StreamBoard est au premier plan, la touche arrive aussi (ou
+// seulement) dans la page : on la capture ici, avec les mêmes codes que Windows.
+function modsOf(e: KeyboardEvent | MouseEvent | WheelEvent) {
+  return { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, win: e.metaKey };
+}
+
+function localCapture(spec: InputSpec | null, e: Event): void {
+  if (!capture || !spec) return;
+  e.preventDefault();
+  e.stopPropagation();
+  invoke("cancel_capture");
+  onCaptured(spec);
+}
+
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!capture) return;
+    const vk = e.keyCode;
+    if ([16, 17, 18, 91, 92].includes(vk) || vk === 0) return; // modificateur seul
+    localCapture({ kind: "key", vk, mods: modsOf(e) }, e);
+  },
+  true,
+);
+
+window.addEventListener(
+  "mousedown",
+  (e) => {
+    if (!capture) return;
+    const button = ({ 1: "middle", 2: "right", 3: "x1", 4: "x2" } as const)[e.button as 1 | 2 | 3 | 4];
+    if (!button) return; // clic gauche : sert à utiliser l'interface
+    localCapture({ kind: "mouse", button, mods: modsOf(e) }, e);
+  },
+  true,
+);
+
+window.addEventListener(
+  "wheel",
+  (e) => {
+    if (!capture || e.deltaY === 0) return;
+    localCapture({ kind: "wheel", up: e.deltaY < 0, mods: modsOf(e) }, e);
+  },
+  { capture: true, passive: false },
+);
+
+// les boutons latéraux de la souris ne doivent pas faire « page précédente »
+window.addEventListener("mouseup", (e) => {
+  if (e.button === 3 || e.button === 4) e.preventDefault();
+});
+
 function onCaptured(spec: InputSpec): void {
   const c = capture;
   capture = null;

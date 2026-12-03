@@ -67,7 +67,10 @@ impl Host for AppHost {
         overlay::update(&self.app, &cfg, view);
     }
     fn capture(&self, spec: config::InputSpec) {
-        let _ = self.app.emit_to("main", "capture-result", spec);
+        log::info!("capture -> {spec:?}");
+        if let Err(e) = self.app.emit_to("main", "capture-result", spec) {
+            log::error!("envoi de la capture à la fenêtre impossible : {e}");
+        }
     }
     fn play(&self, s: &Sound) {
         let cfg = self.cfg.read().unwrap();
@@ -143,6 +146,7 @@ fn stop_all(state: State<AppState>) {
 
 #[tauri::command]
 fn start_capture(state: State<AppState>) {
+    log::info!("capture demandée");
     let _ = state.engine.send(Msg::StartCapture);
 }
 
@@ -242,9 +246,21 @@ fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// Journal : console, ou fichier si STREAMBOARD_LOG_DIR est défini (build local de test).
+fn init_logging() {
+    let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,streamboard_lib=debug"));
+    if let Ok(dir) = std::env::var("STREAMBOARD_LOG_DIR") {
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(f) = std::fs::File::create(PathBuf::from(dir).join("streamboard.log")) {
+            b.target(env_logger::Target::Pipe(Box::new(f)));
+        }
+    }
+    let _ = b.try_init();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    init_logging();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))

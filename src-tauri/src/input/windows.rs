@@ -34,8 +34,9 @@ pub fn start(tx: Sender<RawEvent>, block: Arc<BlockState>) {
             let hinst = HINSTANCE(hmod.0);
             let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), hinst, 0);
             let ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), hinst, 0);
-            if kb.is_err() || ms.is_err() {
-                log::error!("impossible d'installer les hooks clavier/souris");
+            match (&kb, &ms) {
+                (Ok(_), Ok(_)) => log::info!("hooks clavier et souris installés"),
+                _ => log::error!("impossible d'installer les hooks : clavier {:?}, souris {:?}", kb.as_ref().err(), ms.as_ref().err()),
             }
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
