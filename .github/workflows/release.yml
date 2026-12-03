@@ -1,4 +1,4 @@
-# Compile StreamBoard Desktop sous Windows et publie une release GitHub,
+# Compile StreamBoard Desktop (Windows + Linux) et publie une release GitHub,
 # uniquement quand un tag de version est poussé (aucun build sur les commits).
 #
 #   v0.2.0         → release
@@ -16,9 +16,23 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            bundles: nsis,msi
+          - platform: ubuntu-22.04
+            bundles: deb,rpm,appimage
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Dépendances Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev patchelf
 
       - name: Vérifier la version du tag
         shell: pwsh
@@ -55,9 +69,13 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: StreamBoard Desktop ${{ github.ref_name }}
           releaseBody: |
-            Installateur Windows (x64) : `.exe` (recommandé) ou `.msi`.
+            **Windows (x64)** : installateur `.exe` (recommandé) ou `.msi`.
             Windows SmartScreen peut avertir que l'application n'est pas signée : « Informations complémentaires » → « Exécuter quand même ».
 
+            **Linux (x64, expérimental)** : `.AppImage`, `.deb` (Debian/Ubuntu) ou `.rpm` (Fedora/openSUSE).
+            Sous Linux, les raccourcis globaux (clavier, souris, molette) ne sont pas encore pris en charge : l'interface, les sons et les tirages fonctionnent.
+
             Soutenir le projet : https://ko-fi.com/bknadir
+          args: --bundles ${{ matrix.bundles }}
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
