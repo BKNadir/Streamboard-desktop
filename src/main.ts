@@ -1,0 +1,920 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
+import "./styles.css";
+import { h, option } from "./dom";
+import { LANGUAGES, setLanguage, t } from "./i18n";
+import { inputLabel, sameInput } from "./keys";
+import type { Action, Config, Gesture, InputSpec, PlayMode, Sound, Tirage, Trigger } from "./types";
+import { newId } from "./types";
+
+type Tab = "shortcuts" | "sounds" | "tirages" | "recording" | "settings";
+type Capture =
+  | { mode: "new" }
+  | { mode: "replace"; triggerId: string }
+  | { mode: "sound"; soundId: string }
+  | { mode: "tirage"; tirageId: string };
+
+interface CacheInfo {
+  dir: string;
+  count: number;
+  bytes: number;
+}
+
+let cfg!: Config;
+let tab: Tab = "shortcuts";
+let selTrigger: string | null = null;
+let selTirage: string | null = null;
+let capture: Capture | null = null;
+let devices: { outputs: string[]; inputs: string[] } = { outputs: [], inputs: [] };
+let cacheInfo: CacheInfo | null = null;
+let notice: { text: string; error: boolean } | null = null;
+let saveTimer: number | undefined;
+
+const app = document.getElementById("app")!;
+
+// ---------- sauvegarde ----------
+
+function persist(rerender = true): void {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => {
+    invoke("save_config", { config: cfg }).catch((e) => flash(String(e), true));
+  }, 250);
+  if (rerender) render();
+}
+
+function flash(text: string, error = false): void {
+  notice = { text, error };
+  render();
+  window.setTimeout(() => {
+    notice = null;
+    render();
+  }, 4000);
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024 * 1024) return t("unit.kb", { n: (n / 1024).toFixed(1) });
+  return t("unit.mb", { n: (n / 1024 / 1024).toFixed(1) });
+}
+
+// ---------- aides ----------
+
+const GESTURES: Gesture[] = ["single", "double", "triple", "long"];
+
+function groups(): string[] {
+  return [...new Set(cfg.sounds.map((s) => s.group).filter((g) => g))].sort();
+}
+
+function groupLabel(g: string): string {
+  return g ? g : t("common.allSounds");
+}
+
+function codeOf(s: Sound): string {
+  const list = cfg.sounds.filter((x) => x.group === s.group);
+  return String(list.indexOf(s) + 1).padStart(2, "0");
+}
+
+function actionLabel(a: Action): string {
+  switch (a.type) {
+    case "playSelected":
+      return t("action.playSelected.short", { group: groupLabel(a.group) });
+    case "openBar":
+      return t("action.openBar.short", { group: groupLabel(a.group) });
+    case "playSound":
+      return t("action.playSound.short", { name: cfg.sounds.find((s) => s.id === a.soundId)?.name ?? "?" });
+    case "playTirage":
+      return t("action.playTirage.short", { name: cfg.tirages.find((x) => x.id === a.tirageId)?.name ?? "?" });
+    case "stopAll":
+      return t("action.stopAll");
+  }
+}
+
+function triggerSummary(tr: Trigger): string {
+  if (!tr.gestures.length) return t("shortcuts.noAction");
+  return tr.gestures.map((g) => `${t(`gesture.${g.gesture}`)} → ${actionLabel(g.action)}`).join(" · ");
+}
+
+function defaultAction(type: Action["type"]): Action {
+  const g = groups()[0] ?? "";
+  switch (type) {
+    case "playSelected":
+      return { type, group: g };
+    case "openBar":
+      return { type, group: g };
+    case "playSound":
+      return { type, soundId: cfg.sounds[0]?.id ?? "" };
+    case "playTirage":
+      return { type, tirageId: cfg.tirages[0]?.id ?? "" };
+    case "stopAll":
+      return { type };
+  }
+}
+
+// ---------- capture d'un raccourci ----------
+
+async function startCapture(c: Capture): Promise<void> {
+  capture = c;
+  render();
+  await invoke("start_capture");
+}
+
+async function cancelCapture(): Promise<void> {
+  capture = null;
+  render();
+  await invoke("cancel_capture");
+}
+
+function onCaptured(spec: InputSpec): void {
+  const c = capture;
+  capture = null;
+  if (!c) return;
+  const existing = cfg.triggers.find((x) => sameInput(x.input, spec));
+  if (existing && !(c.mode === "replace" && existing.id === c.triggerId)) {
+    selTrigger = existing.id;
+    tab = "shortcuts";
+    flash(t("shortcuts.duplicate", { input: inputLabel(spec) }), true);
+    return;
+  }
+  const g = groups()[0] ?? "";
+  const make = (gestures: Trigger["gestures"]): Trigger => ({
+    id: newId(),
+    input: spec,
+    block: !(spec.kind === "mouse" && (spec.button === "left" || spec.button === "right")),
+    gestures,
+    wheel: spec.kind === "wheel" ? { notches: 1, windowMs: 500 } : null,
+  });
+  switch (c.mode) {
+    case "new": {
+      const tr =
+        spec.kind === "wheel"
+          ? make([{ gesture: "single", action: { type: "playSelected", group: g } }])
+          : make([
+              { gesture: "single", action: { type: "playSelected", group: g } },
+              { gesture: "long", action: { type: "openBar", group: g } },
+            ]);
+      cfg.triggers.push(tr);
+      selTrigger = tr.id;
+      break;
+    }
+    case "replace": {
+      const tr = cfg.triggers.find((x) => x.id === c.triggerId);
+      if (tr) {
+        tr.input = spec;
+        tr.wheel = spec.kind === "wheel" ? tr.wheel ?? { notches: 1, windowMs: 500 } : null;
+      }
+      break;
+    }
+    case "sound":
+      cfg.triggers.push(make([{ gesture: "single", action: { type: "playSound", soundId: c.soundId } }]));
+      break;
+    case "tirage":
+      cfg.triggers.push(make([{ gesture: "single", action: { type: "playTirage", tirageId: c.tirageId } }]));
+      break;
+  }
+  persist();
+}
+
+// ---------- rendu ----------
+
+function render(): void {
+  const focused = document.activeElement as HTMLElement | null;
+  const focusKey = focused?.dataset.key;
+  app.replaceChildren(sidebar(), h("main", { class: "content" }, captureBanner(), noticeBar(), page()));
+  if (focusKey) {
+    const el = app.querySelector<HTMLElement>(`[data-key="${focusKey}"]`);
+    el?.focus();
+  }
+}
+
+function sidebar(): HTMLElement {
+  const tabs: Tab[] = ["shortcuts", "sounds", "tirages", "recording", "settings"];
+  return h(
+    "nav",
+    { class: "sidebar", "aria-label": t("app.panels") },
+    h("div", { class: "brand" }, h("span", { class: "logo", "aria-hidden": "true" }), "StreamBoard"),
+    tabs.map((x) =>
+      h(
+        "button",
+        { class: `nav-item${tab === x ? " active" : ""}`, type: "button", onclick: () => ((tab = x), render()) },
+        t(`tab.${x}`),
+      ),
+    ),
+    h("div", { class: "spacer" }),
+    h("button", { class: "btn ghost", type: "button", onclick: () => invoke("stop_all") }, "■ ", t("common.stopAll")),
+  );
+}
+
+function captureBanner(): HTMLElement | null {
+  if (!capture) return null;
+  return h(
+    "div",
+    { class: "banner capture", role: "status" },
+    h("span", { class: "pulse", "aria-hidden": "true" }),
+    t("capture.waiting"),
+    h("button", { class: "btn ghost", type: "button", onclick: cancelCapture }, t("common.cancel")),
+  );
+}
+
+function noticeBar(): HTMLElement | null {
+  if (!notice) return null;
+  return h("div", { class: `banner${notice.error ? " error" : ""}`, role: "status" }, notice.text);
+}
+
+function page(): HTMLElement {
+  switch (tab) {
+    case "shortcuts":
+      return shortcutsPage();
+    case "sounds":
+      return soundsPage();
+    case "tirages":
+      return tiragesPage();
+    case "recording":
+      return recordingPage();
+    case "settings":
+      return settingsPage();
+  }
+}
+
+// ---------- Raccourcis ----------
+
+function shortcutsPage(): HTMLElement {
+  const tr = cfg.triggers.find((x) => x.id === selTrigger) ?? cfg.triggers[0] ?? null;
+  selTrigger = tr?.id ?? null;
+  return h(
+    "div",
+    { class: "split" },
+    h(
+      "section",
+      { class: "list" },
+      h(
+        "div",
+        { class: "list-head" },
+        h("h2", {}, t("tab.shortcuts")),
+        h("button", { class: "btn primary", type: "button", onclick: () => startCapture({ mode: "new" }) }, "+ ", t("common.add")),
+      ),
+      cfg.triggers.length === 0 ? h("p", { class: "muted" }, t("shortcuts.empty")) : null,
+      cfg.triggers.map((x) =>
+        h(
+          "button",
+          { class: `card${x.id === tr?.id ? " selected" : ""}`, type: "button", onclick: () => ((selTrigger = x.id), render()) },
+          h("strong", {}, inputLabel(x.input)),
+          h("span", { class: "muted small" }, triggerSummary(x)),
+        ),
+      ),
+    ),
+    tr ? triggerEditor(tr) : h("section", { class: "panel muted" }, t("shortcuts.hint")),
+  );
+}
+
+function triggerEditor(tr: Trigger): HTMLElement {
+  const isWheel = tr.input.kind === "wheel";
+  const bound = new Set(tr.gestures.map((g) => g.gesture));
+  const latency = bound.has("single") && (bound.has("double") || bound.has("triple"));
+  return h(
+    "section",
+    { class: "panel" },
+    h(
+      "div",
+      { class: "row between" },
+      h("div", {}, h("div", { class: "muted small" }, t("shortcuts.trigger")), h("h3", { class: "big" }, inputLabel(tr.input))),
+      h(
+        "div",
+        { class: "row" },
+        h("button", { class: "btn outline", type: "button", onclick: () => startCapture({ mode: "replace", triggerId: tr.id }) }, "● ", t("shortcuts.recapture")),
+        h(
+          "button",
+          {
+            class: "btn danger",
+            type: "button",
+            onclick: () => {
+              cfg.triggers = cfg.triggers.filter((x) => x.id !== tr.id);
+              selTrigger = null;
+              persist();
+            },
+          },
+          t("common.delete"),
+        ),
+      ),
+    ),
+    isWheel
+      ? h(
+          "div",
+          { class: "grid2" },
+          field(t("shortcuts.notches"), numberInput(tr.wheel?.notches ?? 1, 1, 10, (v) => ((tr.wheel = { notches: v, windowMs: tr.wheel?.windowMs ?? 500 }), persist(false)), `notch-${tr.id}`)),
+          field(t("shortcuts.wheelWindow"), numberInput(tr.wheel?.windowMs ?? 500, 100, 3000, (v) => ((tr.wheel = { notches: tr.wheel?.notches ?? 1, windowMs: v }), persist(false)), `wwin-${tr.id}`)),
+          h("div", { class: "span2" }, gestureRow(tr, "single", t("shortcuts.wheelAction"))),
+        )
+      : h(
+          "div",
+          { class: "gesture-table" },
+          h("div", { class: "th" }, t("shortcuts.gesture")),
+          h("div", { class: "th" }, t("shortcuts.action")),
+          GESTURES.flatMap((g) => gestureRow(tr, g, `${t(`gesture.${g}`)} · ${gestureHint(g)}`)),
+        ),
+    latency ? h("p", { class: "warn small" }, t("shortcuts.latencyWarn", { ms: cfg.settings.multiClickMs })) : null,
+    h(
+      "label",
+      { class: "check" },
+      h("input", { type: "checkbox", checked: tr.block, onchange: (e: Event) => ((tr.block = (e.target as HTMLInputElement).checked), persist()) }),
+      t("shortcuts.block"),
+    ),
+  );
+}
+
+function gestureHint(g: Gesture): string {
+  switch (g) {
+    case "single":
+      return t("gesture.hint.single", { ms: cfg.settings.longPressMs });
+    case "long":
+      return t("gesture.hint.long", { ms: cfg.settings.longPressMs });
+    default:
+      return t("gesture.hint.multi", { ms: cfg.settings.multiClickMs });
+  }
+}
+
+function gestureRow(tr: Trigger, g: Gesture, label: string): HTMLElement[] {
+  const binding = tr.gestures.find((x) => x.gesture === g);
+  const set = (a: Action | null) => {
+    tr.gestures = tr.gestures.filter((x) => x.gesture !== g);
+    if (a) tr.gestures.push({ gesture: g, action: a });
+    tr.gestures.sort((a, b) => GESTURES.indexOf(a.gesture) - GESTURES.indexOf(b.gesture));
+    persist();
+  };
+  return [h("div", { class: "td" }, label), h("div", { class: "td" }, actionEditor(binding?.action ?? null, set))];
+}
+
+function actionEditor(a: Action | null, set: (a: Action | null) => void): HTMLElement {
+  const types: (Action["type"] | "none")[] = ["none", "playSelected", "openBar", "playSound", "playTirage", "stopAll"];
+  const typeSel = h(
+    "select",
+    { "aria-label": t("shortcuts.action"), onchange: (e: Event) => {
+      const v = (e.target as HTMLSelectElement).value as Action["type"] | "none";
+      set(v === "none" ? null : defaultAction(v));
+    } },
+    types.map((x) => option(x, t(`action.${x}`), (a?.type ?? "none") === x)),
+  );
+  let target: HTMLElement | null = null;
+  if (a && (a.type === "playSelected" || a.type === "openBar")) {
+    const opts = ["", ...groups()];
+    target = h(
+      "select",
+      { "aria-label": t("common.group"), onchange: (e: Event) => set({ ...a, group: (e.target as HTMLSelectElement).value }) },
+      opts.map((g) => option(g, groupLabel(g), g === a.group)),
+    );
+  } else if (a && a.type === "playSound") {
+    target = h(
+      "select",
+      { "aria-label": t("common.sound"), onchange: (e: Event) => set({ type: "playSound", soundId: (e.target as HTMLSelectElement).value }) },
+      cfg.sounds.map((s) => option(s.id, s.name, s.id === a.soundId)),
+    );
+  } else if (a && a.type === "playTirage") {
+    target = h(
+      "select",
+      { "aria-label": t("tab.tirages"), onchange: (e: Event) => set({ type: "playTirage", tirageId: (e.target as HTMLSelectElement).value }) },
+      cfg.tirages.map((x) => option(x.id, x.name, x.id === a.tirageId)),
+    );
+  }
+  return h("div", { class: "row" }, typeSel, target);
+}
+
+// ---------- Sons ----------
+
+let dragIndex: number | null = null;
+
+function nameFromUrl(url: string): string {
+  try {
+    const last = decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "");
+    return last.replace(/\.[a-z0-9]+$/i, "") || t("sounds.newSound");
+  } catch {
+    return t("sounds.newSound");
+  }
+}
+
+function nameFromPath(p: string): string {
+  return (p.split(/[\\/]/).pop() ?? p).replace(/\.[a-z0-9]+$/i, "");
+}
+
+async function addFromUrl(input: HTMLInputElement): Promise<void> {
+  const url = input.value.trim();
+  if (!/^https?:\/\//i.test(url)) {
+    flash(t("sounds.badUrl"), true);
+    return;
+  }
+  flash(t("sounds.downloading"));
+  try {
+    await invoke<string>("download_url", { url });
+    cfg.sounds.push({ id: newId(), name: nameFromUrl(url), group: groups()[0] ?? "", source: { kind: "url", url }, volume: 1, mode: "restart" });
+    input.value = "";
+    persist(false);
+    flash(t("sounds.added"));
+  } catch (e) {
+    flash(t("sounds.downloadFailed", { error: String(e) }), true);
+  }
+}
+
+async function addFiles(): Promise<void> {
+  const picked = await open({ multiple: true, filters: [{ name: "Audio", extensions: ["mp3", "wav", "ogg", "flac", "m4a"] }] });
+  if (!picked) return;
+  const paths = Array.isArray(picked) ? picked : [picked];
+  for (const p of paths) {
+    cfg.sounds.push({ id: newId(), name: nameFromPath(p), group: groups()[0] ?? "", source: { kind: "file", path: p }, volume: 1, mode: "restart" });
+  }
+  persist();
+}
+
+function sourceLabel(s: Sound): string {
+  switch (s.source.kind) {
+    case "file":
+      return t("source.file");
+    case "url":
+      return t("source.url");
+    case "recording":
+      return t("source.recording");
+  }
+}
+
+function shortcutsFor(pred: (a: Action) => boolean): Trigger[] {
+  return cfg.triggers.filter((tr) => tr.gestures.some((g) => pred(g.action)));
+}
+
+function soundsPage(): HTMLElement {
+  const url = h("input", { type: "url", placeholder: "https://…/son.mp3", "aria-label": t("sounds.fromUrl"), "data-key": "url" });
+  url.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addFromUrl(url);
+  });
+  const modes: PlayMode[] = ["restart", "overlap", "stopIfPlaying", "loop"];
+  return h(
+    "div",
+    { class: "stack" },
+    h(
+      "div",
+      { class: "row between" },
+      h("h2", {}, t("tab.sounds")),
+      h("button", { class: "btn primary", type: "button", onclick: addFiles }, "+ ", t("sounds.addFiles")),
+    ),
+    h(
+      "section",
+      { class: "panel" },
+      h("label", { class: "label" }, t("sounds.fromUrl")),
+      h("div", { class: "row" }, url, h("button", { class: "btn primary", type: "button", onclick: () => addFromUrl(url) }, t("sounds.download"))),
+      h("p", { class: "muted small" }, t("sounds.cacheNote")),
+    ),
+    h("datalist", { id: "groups" }, groups().map((g) => h("option", { value: g }))),
+    cfg.sounds.length === 0
+      ? h("p", { class: "muted" }, t("sounds.empty"))
+      : h(
+          "div",
+          { class: "table sounds", role: "table" },
+          h(
+            "div",
+            { class: "tr head", role: "row" },
+            ["", t("common.code"), t("common.name"), t("common.source"), t("common.group"), t("common.shortcut"), t("common.volume"), t("common.mode"), ""].map((x) =>
+              h("div", { role: "columnheader" }, x),
+            ),
+          ),
+          cfg.sounds.map((s, i) => soundRow(s, i, modes)),
+        ),
+    h("p", { class: "muted small" }, t("sounds.orderNote")),
+  );
+}
+
+function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
+  const row = h(
+    "div",
+    {
+      class: "tr",
+      role: "row",
+      draggable: "true",
+      ondragstart: (e: DragEvent) => {
+        dragIndex = i;
+        e.dataTransfer?.setData("text/plain", String(i));
+      },
+      ondragover: (e: DragEvent) => e.preventDefault(),
+      ondrop: (e: DragEvent) => {
+        e.preventDefault();
+        if (dragIndex === null || dragIndex === i) return;
+        const [moved] = cfg.sounds.splice(dragIndex, 1);
+        cfg.sounds.splice(i, 0, moved);
+        dragIndex = null;
+        persist();
+      },
+    },
+    h("div", { class: "handle", title: t("sounds.dragHint"), "aria-hidden": "true" }, "⠿"),
+    h("div", { class: "code" }, codeOf(s)),
+    h("div", {}, h("input", { value: s.name, "aria-label": t("common.name"), "data-key": `name-${s.id}`, oninput: (e: Event) => ((s.name = (e.target as HTMLInputElement).value), persist(false)) })),
+    h("div", { class: `src src-${s.source.kind}`, title: s.source.kind === "url" ? s.source.url : s.source.path }, sourceLabel(s)),
+    h(
+      "div",
+      {},
+      h("input", {
+        value: s.group,
+        list: "groups",
+        placeholder: "—",
+        "aria-label": t("common.group"),
+        "data-key": `group-${s.id}`,
+        onchange: (e: Event) => ((s.group = (e.target as HTMLInputElement).value.trim()), persist()),
+      }),
+    ),
+    h(
+      "div",
+      { class: "chips" },
+      shortcutsFor((a) => a.type === "playSound" && a.soundId === s.id).map((tr) =>
+        h("button", { class: "chip", type: "button", onclick: () => ((tab = "shortcuts"), (selTrigger = tr.id), render()) }, inputLabel(tr.input)),
+      ),
+      h("button", { class: "chip add", type: "button", title: t("sounds.addShortcut"), "aria-label": t("sounds.addShortcut"), onclick: () => startCapture({ mode: "sound", soundId: s.id }) }, "+"),
+    ),
+    h(
+      "div",
+      {},
+      h("input", {
+        type: "range",
+        min: "0",
+        max: "1",
+        step: "0.05",
+        value: String(s.volume),
+        "aria-label": t("common.volume"),
+        onchange: (e: Event) => ((s.volume = Number((e.target as HTMLInputElement).value)), persist(false)),
+      }),
+    ),
+    h(
+      "div",
+      {},
+      h(
+        "select",
+        { "aria-label": t("common.mode"), onchange: (e: Event) => ((s.mode = (e.target as HTMLSelectElement).value as PlayMode), persist(false)) },
+        modes.map((m) => option(m, t(`mode.${m}`), m === s.mode)),
+      ),
+    ),
+    h(
+      "div",
+      { class: "row nowrap" },
+      h("button", { class: "icon-btn", type: "button", "aria-label": t("common.play"), onclick: () => invoke("preview_sound", { sound: s }) }, "▶"),
+      h(
+        "button",
+        {
+          class: "icon-btn",
+          type: "button",
+          "aria-label": t("common.delete"),
+          onclick: () => {
+            cfg.sounds = cfg.sounds.filter((x) => x.id !== s.id);
+            cfg.tirages.forEach((x) => (x.soundIds = x.soundIds.filter((id) => id !== s.id)));
+            persist();
+          },
+        },
+        "✕",
+      ),
+    ),
+  );
+  return row;
+}
+
+// ---------- Tirages ----------
+
+function tiragesPage(): HTMLElement {
+  const tr = cfg.tirages.find((x) => x.id === selTirage) ?? cfg.tirages[0] ?? null;
+  selTirage = tr?.id ?? null;
+  return h(
+    "div",
+    { class: "split" },
+    h(
+      "section",
+      { class: "list" },
+      h(
+        "div",
+        { class: "list-head" },
+        h("h2", {}, t("tab.tirages")),
+        h(
+          "button",
+          {
+            class: "btn primary",
+            type: "button",
+            onclick: () => {
+              const n: Tirage = { id: newId(), name: t("tirages.newName", { n: cfg.tirages.length + 1 }), soundIds: [], noRepeat: true };
+              cfg.tirages.push(n);
+              selTirage = n.id;
+              persist();
+            },
+          },
+          "+ ",
+          t("common.new"),
+        ),
+      ),
+      h("p", { class: "muted small" }, t("tirages.explain")),
+      cfg.tirages.map((x) =>
+        h(
+          "button",
+          { class: `card${x.id === tr?.id ? " selected" : ""}`, type: "button", onclick: () => ((selTirage = x.id), render()) },
+          h("strong", {}, x.name),
+          h("span", { class: "muted small" }, t("tirages.count", { n: x.soundIds.length })),
+        ),
+      ),
+    ),
+    tr ? tirageEditor(tr) : h("section", { class: "panel muted" }, t("tirages.empty")),
+  );
+}
+
+function tirageEditor(tr: Tirage): HTMLElement {
+  return h(
+    "section",
+    { class: "panel" },
+    field(t("common.name"), h("input", { value: tr.name, "data-key": `tname-${tr.id}`, oninput: (e: Event) => ((tr.name = (e.target as HTMLInputElement).value), persist(false)) })),
+    h("div", { class: "label" }, t("tirages.sounds")),
+    cfg.sounds.length === 0
+      ? h("p", { class: "muted" }, t("sounds.empty"))
+      : h(
+          "div",
+          { class: "checklist" },
+          cfg.sounds.map((s) =>
+            h(
+              "label",
+              { class: "check" },
+              h("input", {
+                type: "checkbox",
+                checked: tr.soundIds.includes(s.id),
+                onchange: (e: Event) => {
+                  const on = (e.target as HTMLInputElement).checked;
+                  tr.soundIds = on ? [...tr.soundIds, s.id] : tr.soundIds.filter((id) => id !== s.id);
+                  persist();
+                },
+              }),
+              s.name,
+              s.group ? h("span", { class: "muted small" }, ` · ${s.group}`) : null,
+            ),
+          ),
+        ),
+    h(
+      "label",
+      { class: "check" },
+      h("input", { type: "checkbox", checked: tr.noRepeat, onchange: (e: Event) => ((tr.noRepeat = (e.target as HTMLInputElement).checked), persist(false)) }),
+      t("tirages.noRepeat"),
+    ),
+    h(
+      "div",
+      { class: "row between top-border" },
+      h(
+        "div",
+        { class: "chips" },
+        h("span", { class: "muted small" }, t("common.shortcut"), " "),
+        shortcutsFor((a) => a.type === "playTirage" && a.tirageId === tr.id).map((x) =>
+          h("button", { class: "chip", type: "button", onclick: () => ((tab = "shortcuts"), (selTrigger = x.id), render()) }, inputLabel(x.input)),
+        ),
+        h("button", { class: "chip add", type: "button", "aria-label": t("sounds.addShortcut"), onclick: () => startCapture({ mode: "tirage", tirageId: tr.id }) }, "+"),
+      ),
+      h(
+        "div",
+        { class: "row" },
+        h(
+          "button",
+          {
+            class: "btn danger",
+            type: "button",
+            onclick: () => {
+              cfg.tirages = cfg.tirages.filter((x) => x.id !== tr.id);
+              cfg.triggers.forEach((x) => (x.gestures = x.gestures.filter((g) => !(g.action.type === "playTirage" && g.action.tirageId === tr.id))));
+              selTirage = null;
+              persist();
+            },
+          },
+          t("common.delete"),
+        ),
+        h("button", { class: "btn primary", type: "button", onclick: () => invoke("play_tirage", { id: tr.id }) }, "▶ ", t("tirages.draw")),
+      ),
+    ),
+  );
+}
+
+// ---------- Enregistrement ----------
+
+function recordingPage(): HTMLElement {
+  return h(
+    "div",
+    { class: "stack" },
+    h("h2", {}, t("tab.recording")),
+    h("section", { class: "panel" }, h("p", {}, t("recording.soon")), h("p", { class: "muted small" }, t("recording.soonDetail"))),
+  );
+}
+
+// ---------- Paramètres ----------
+
+function field(label: string, control: HTMLElement): HTMLElement {
+  return h("label", { class: "field" }, h("span", { class: "label" }, label), control);
+}
+
+function numberInput(value: number, min: number, max: number, set: (v: number) => void, key: string): HTMLInputElement {
+  return h("input", {
+    type: "number",
+    min: String(min),
+    max: String(max),
+    value: String(value),
+    "data-key": key,
+    onchange: (e: Event) => {
+      const v = Math.min(max, Math.max(min, Number((e.target as HTMLInputElement).value) || min));
+      set(v);
+    },
+  });
+}
+
+function check(label: string, value: boolean, set: (v: boolean) => void): HTMLElement {
+  return h("label", { class: "check" }, h("input", { type: "checkbox", checked: value, onchange: (e: Event) => (set((e.target as HTMLInputElement).checked), persist()) }), label);
+}
+
+function deviceSelect(label: string, value: string | null | undefined, list: string[], emptyLabel: string, set: (v: string | null) => void): HTMLElement {
+  return field(
+    label,
+    h(
+      "select",
+      { onchange: (e: Event) => (set((e.target as HTMLSelectElement).value || null), persist()) },
+      option("", emptyLabel, !value),
+      list.map((d) => option(d, d, d === value)),
+      value && !list.includes(value) ? option(value, `${value} (${t("settings.missing")})`, true) : null,
+    ),
+  );
+}
+
+function rangeField(label: string, value: number, set: (v: number) => void): HTMLElement {
+  return field(
+    `${label} · ${Math.round(value * 100)} %`,
+    h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(value), onchange: (e: Event) => (set(Number((e.target as HTMLInputElement).value)), persist()) }),
+  );
+}
+
+function settingsPage(): HTMLElement {
+  const s = cfg.settings;
+  const a = s.audio;
+  const autoClose = [0, 2000, 4000, 6000, 10000];
+  return h(
+    "div",
+    { class: "stack" },
+    h("h2", {}, t("tab.settings")),
+    h(
+      "div",
+      { class: "cards" },
+      h(
+        "section",
+        { class: "panel" },
+        h("h3", {}, t("settings.general")),
+        check(t("settings.launchAtStartup"), s.launchAtStartup, (v) => (s.launchAtStartup = v)),
+        check(t("settings.startHidden"), s.startHidden, (v) => (s.startHidden = v)),
+        check(t("settings.closeToTray"), s.closeToTray, (v) => (s.closeToTray = v)),
+        check(t("settings.checkUpdates"), s.checkUpdates, (v) => (s.checkUpdates = v)),
+        field(
+          t("settings.language"),
+          h(
+            "select",
+            { onchange: (e: Event) => ((s.language = (e.target as HTMLSelectElement).value), setLanguage(s.language), persist()) },
+            LANGUAGES.map((l) => option(l.code, l.name, l.code === s.language)),
+          ),
+        ),
+      ),
+      h(
+        "section",
+        { class: "panel" },
+        h("h3", {}, t("settings.audio")),
+        deviceSelect(t("settings.input"), a.input, devices.inputs, t("settings.none"), (v) => (a.input = v)),
+        deviceSelect(t("settings.output"), a.output, devices.outputs, t("settings.defaultDevice"), (v) => (a.output = v)),
+        deviceSelect(t("settings.monitor"), a.monitor, devices.outputs, t("settings.disabled"), (v) => (a.monitor = v)),
+        deviceSelect(t("settings.capture"), a.capture, devices.inputs, t("settings.none"), (v) => (a.capture = v)),
+        h("p", { class: "muted small" }, t("settings.micNote")),
+        rangeField(t("settings.volumeSounds"), a.volumeSounds, (v) => (a.volumeSounds = v)),
+        rangeField(t("settings.volumeMonitor"), a.volumeMonitor, (v) => (a.volumeMonitor = v)),
+      ),
+      h(
+        "section",
+        { class: "panel" },
+        h("h3", {}, t("settings.bar")),
+        h("div", { class: "label" }, t("settings.position")),
+        (["floating", "top", "bottom"] as const).map((p) =>
+          h(
+            "label",
+            { class: "check" },
+            h("input", { type: "radio", name: "bar-pos", checked: s.bar.position === p, onchange: () => ((s.bar.position = p), persist()) }),
+            t(`position.${p}`),
+          ),
+        ),
+        h("p", { class: "muted small" }, t("settings.dockedNote")),
+        field(
+          t("settings.autoClose"),
+          h(
+            "select",
+            { onchange: (e: Event) => ((s.bar.autoCloseMs = Number((e.target as HTMLSelectElement).value)), persist()) },
+            autoClose.map((ms) => option(String(ms), ms === 0 ? t("settings.never") : t("settings.afterSeconds", { n: ms / 1000 }), ms === s.bar.autoCloseMs)),
+          ),
+        ),
+        h(
+          "div",
+          { class: "grid2" },
+          field(t("settings.longPressMs"), numberInput(s.longPressMs, 150, 2000, (v) => ((s.longPressMs = v), persist()), "longms")),
+          field(t("settings.multiClickMs"), numberInput(s.multiClickMs, 100, 800, (v) => ((s.multiClickMs = v), persist()), "multims")),
+        ),
+      ),
+      h(
+        "section",
+        { class: "panel" },
+        h("h3", {}, t("settings.cache")),
+        h("code", { class: "path" }, cacheInfo?.dir ?? "…"),
+        h("p", {}, cacheInfo ? t("settings.cacheStats", { n: cacheInfo.count, size: formatBytes(cacheInfo.bytes) }) : ""),
+        h(
+          "div",
+          { class: "row wrap" },
+          h("button", { class: "btn outline", type: "button", onclick: () => cacheInfo && openPath(cacheInfo.dir).catch((e) => flash(String(e), true)) }, t("settings.openFolder")),
+          h(
+            "button",
+            {
+              class: "btn outline",
+              type: "button",
+              onclick: async () => {
+                const dir = await open({ directory: true });
+                if (typeof dir === "string") {
+                  s.cacheDir = dir;
+                  persist();
+                  window.setTimeout(refreshCache, 400);
+                }
+              },
+            },
+            t("settings.changeFolder"),
+          ),
+          s.cacheDir ? h("button", { class: "btn ghost", type: "button", onclick: () => ((s.cacheDir = null), persist(), window.setTimeout(refreshCache, 400)) }, t("settings.defaultFolder")) : null,
+          h(
+            "button",
+            {
+              class: "btn danger",
+              type: "button",
+              onclick: async () => {
+                await invoke("clear_cache").catch((e) => flash(String(e), true));
+                await refreshCache();
+              },
+            },
+            t("settings.clearCache"),
+          ),
+        ),
+      ),
+      h(
+        "section",
+        { class: "panel" },
+        h("h3", {}, t("settings.config")),
+        h("p", { class: "muted small" }, t("settings.configNote")),
+        h(
+          "div",
+          { class: "row wrap" },
+          h(
+            "button",
+            {
+              class: "btn primary",
+              type: "button",
+              onclick: async () => {
+                const path = await save({ defaultPath: "StreamBoard.streamboard", filters: [{ name: "StreamBoard", extensions: ["streamboard", "json"] }] });
+                if (!path) return;
+                await invoke("export_config", { path }).then(() => flash(t("settings.exported"))).catch((e) => flash(String(e), true));
+              },
+            },
+            t("settings.export"),
+          ),
+          h(
+            "button",
+            {
+              class: "btn outline",
+              type: "button",
+              onclick: async () => {
+                const path = await open({ filters: [{ name: "StreamBoard", extensions: ["streamboard", "json"] }] });
+                if (typeof path !== "string") return;
+                try {
+                  cfg = await invoke<Config>("import_config", { path });
+                  setLanguage(cfg.settings.language);
+                  flash(t("settings.imported"));
+                } catch (e) {
+                  flash(String(e), true);
+                }
+              },
+            },
+            t("settings.import"),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+async function refreshCache(): Promise<void> {
+  cacheInfo = await invoke<CacheInfo>("cache_info");
+  render();
+}
+
+// ---------- démarrage ----------
+
+async function boot(): Promise<void> {
+  cfg = await invoke<Config>("get_config");
+  setLanguage(cfg.settings.language);
+  render();
+  devices = await invoke("list_audio_devices");
+  await refreshCache();
+  await listen<InputSpec>("capture-result", (e) => onCaptured(e.payload));
+  await listen<Config>("config-changed", (e) => {
+    cfg = e.payload;
+    render();
+  });
+}
+
+boot().catch((e) => {
+  app.textContent = String(e);
+});

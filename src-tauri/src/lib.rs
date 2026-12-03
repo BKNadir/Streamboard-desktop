@@ -1,0 +1,353 @@
+mod audio;
+mod cache;
+mod config;
+mod engine;
+mod gesture;
+mod input;
+mod overlay;
+
+use audio::{Audio, AudioCmd};
+use config::{Config, Sound, SoundSource};
+use engine::{BarView, Engine, Host, Msg};
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex, RwLock};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+pub struct AppState {
+    cfg: Arc<RwLock<Config>>,
+    cfg_path: PathBuf,
+    engine: Sender<Msg>,
+    audio: Audio,
+    bar: Arc<Mutex<BarView>>,
+    drag_origin: Mutex<Option<PhysicalPosition<i32>>>,
+}
+
+/// Pont entre le moteur et l'application.
+struct AppHost {
+    app: AppHandle,
+    cfg: Arc<RwLock<Config>>,
+    audio: Audio,
+    bar: Arc<Mutex<BarView>>,
+}
+
+fn sound_path(cfg: &Config, s: &Sound) -> (PathBuf, Option<String>) {
+    match &s.source {
+        SoundSource::File { path } | SoundSource::Recording { path } => (PathBuf::from(path), None),
+        SoundSource::Url { url } => (cache::path_for(&cfg.cache_dir(), url), Some(url.clone())),
+    }
+}
+
+fn play_sound(audio: &Audio, cfg: &Config, s: &Sound, key: String) {
+    let (path, url) = sound_path(cfg, s);
+    let (volume, mode) = (s.volume, s.mode);
+    match url {
+        Some(url) if !path.exists() => {
+            // pas (ou plus) en cache : retéléchargement, puis lecture
+            let audio = audio.clone();
+            let dir = cfg.cache_dir();
+            std::thread::spawn(move || match cache::ensure(&dir, &url) {
+                Ok(path) => audio.send(AudioCmd::Play { key, path, volume, mode }),
+                Err(e) => log::error!("téléchargement de {url} impossible : {e}"),
+            });
+        }
+        _ => audio.send(AudioCmd::Play { key, path, volume, mode }),
+    }
+}
+
+impl Host for AppHost {
+    fn bar(&self, view: &BarView) {
+        if let Ok(mut b) = self.bar.lock() {
+            *b = view.clone();
+        }
+        let cfg = self.cfg.read().unwrap().clone();
+        overlay::update(&self.app, &cfg, view);
+    }
+    fn capture(&self, spec: config::InputSpec) {
+        let _ = self.app.emit_to("main", "capture-result", spec);
+    }
+    fn play(&self, s: &Sound) {
+        let cfg = self.cfg.read().unwrap();
+        play_sound(&self.audio, &cfg, s, s.id.clone());
+    }
+    fn stop_all(&self) {
+        self.audio.send(AudioCmd::StopAll);
+    }
+}
+
+type CmdResult<T> = Result<T, String>;
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+#[tauri::command]
+fn get_config(state: State<AppState>) -> Config {
+    state.cfg.read().unwrap().clone()
+}
+
+fn apply_config(app: &AppHandle, state: &AppState, new: Config) -> CmdResult<()> {
+    new.save(&state.cfg_path).map_err(err)?;
+    let autostart = new.settings.launch_at_startup;
+    state.audio.send(AudioCmd::Configure(new.settings.audio.clone()));
+    let _ = state.engine.send(Msg::Config(Box::new(new.clone())));
+    *state.cfg.write().unwrap() = new;
+    let al = app.autolaunch();
+    let _ = if autostart { al.enable() } else { al.disable() };
+    Ok(())
+}
+
+#[tauri::command]
+fn save_config(app: AppHandle, state: State<AppState>, config: Config) -> CmdResult<()> {
+    apply_config(&app, &state, config)
+}
+
+#[tauri::command]
+fn list_audio_devices() -> audio::Devices {
+    audio::list_devices()
+}
+
+#[tauri::command]
+async fn download_url(state: State<'_, AppState>, url: String) -> CmdResult<String> {
+    let dir = state.cfg.read().unwrap().cache_dir();
+    tauri::async_runtime::spawn_blocking(move || cache::ensure(&dir, &url))
+        .await
+        .map_err(err)?
+        .map(|p| p.display().to_string())
+        .map_err(err)
+}
+
+/// Écoute d'un son depuis les réglages (même s'il n'est pas encore sauvegardé).
+#[tauri::command]
+fn preview_sound(state: State<AppState>, sound: Sound) {
+    let cfg = state.cfg.read().unwrap();
+    play_sound(&state.audio, &cfg, &sound, format!("preview:{}", sound.id));
+}
+
+#[tauri::command]
+fn play_sound_id(state: State<AppState>, id: String) {
+    let _ = state.engine.send(Msg::PlaySound(id));
+}
+
+#[tauri::command]
+fn play_tirage(state: State<AppState>, id: String) {
+    let _ = state.engine.send(Msg::PlayTirage(id));
+}
+
+#[tauri::command]
+fn stop_all(state: State<AppState>) {
+    let _ = state.engine.send(Msg::StopAll);
+}
+
+#[tauri::command]
+fn start_capture(state: State<AppState>) {
+    let _ = state.engine.send(Msg::StartCapture);
+}
+
+#[tauri::command]
+fn cancel_capture(state: State<AppState>) {
+    let _ = state.engine.send(Msg::CancelCapture);
+}
+
+#[tauri::command]
+fn export_config(state: State<AppState>, path: String) -> CmdResult<()> {
+    let cfg = state.cfg.read().unwrap().clone();
+    std::fs::write(path, serde_json::to_vec_pretty(&cfg).map_err(err)?).map_err(err)
+}
+
+#[tauri::command]
+fn import_config(app: AppHandle, state: State<AppState>, path: String) -> CmdResult<Config> {
+    let text = std::fs::read_to_string(path).map_err(err)?;
+    let cfg: Config = serde_json::from_str(&text).map_err(|e| format!("fichier invalide : {e}"))?;
+    apply_config(&app, &state, cfg.clone())?;
+    Ok(cfg)
+}
+
+#[tauri::command]
+fn cache_info(state: State<AppState>) -> cache::CacheInfo {
+    cache::info(&state.cfg.read().unwrap().cache_dir())
+}
+
+#[tauri::command]
+fn clear_cache(state: State<AppState>) -> CmdResult<()> {
+    cache::clear(&state.cfg.read().unwrap().cache_dir()).map_err(err)
+}
+
+#[tauri::command]
+fn get_bar_state(state: State<AppState>) -> overlay::BarPayload {
+    overlay::BarPayload {
+        view: state.bar.lock().unwrap().clone(),
+        position: state.cfg.read().unwrap().settings.bar.position,
+    }
+}
+
+#[tauri::command]
+fn bar_pick(state: State<AppState>, index: usize) {
+    let _ = state.engine.send(Msg::BarPick(index));
+}
+
+#[tauri::command]
+fn bar_close(state: State<AppState>) {
+    let _ = state.engine.send(Msg::BarClose);
+}
+
+#[tauri::command]
+fn bar_drag_start(app: AppHandle, state: State<AppState>) {
+    if let Some(w) = overlay::window(&app) {
+        *state.drag_origin.lock().unwrap() = w.outer_position().ok();
+    }
+}
+
+/// Déplacement de la barre flottante (dx, dy en pixels CSS depuis le début).
+#[tauri::command]
+fn bar_drag(app: AppHandle, state: State<AppState>, dx: f64, dy: f64) {
+    let (Some(w), Some(o)) = (overlay::window(&app), *state.drag_origin.lock().unwrap()) else { return };
+    let s = w.scale_factor().unwrap_or(1.0);
+    let _ = w.set_position(PhysicalPosition::new(o.x + (dx * s) as i32, o.y + (dy * s) as i32));
+}
+
+#[tauri::command]
+fn bar_drag_end(app: AppHandle, state: State<AppState>) -> CmdResult<()> {
+    *state.drag_origin.lock().unwrap() = None;
+    let Some(w) = overlay::window(&app) else { return Ok(()) };
+    let searching = state.bar.lock().unwrap().searching;
+    let Some((x, y)) = overlay::float_bar_origin(&w, searching) else { return Ok(()) };
+    // la position ne concerne que la fenêtre : pas besoin de réinitialiser le moteur
+    let mut cfg = state.cfg.write().unwrap();
+    cfg.settings.bar.float_x = Some(x);
+    cfg.settings.bar.float_y = Some(y);
+    cfg.save(&state.cfg_path).map_err(err)?;
+    let _ = app.emit_to("main", "config-changed", cfg.clone());
+    Ok(())
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
+    match lang {
+        "en" => ("Open StreamBoard", "Stop all sounds", "Quit"),
+        "es" => ("Abrir StreamBoard", "Detener todos los sonidos", "Salir"),
+        "it" => ("Apri StreamBoard", "Ferma tutti i suoni", "Esci"),
+        "de" => ("StreamBoard öffnen", "Alle Sounds stoppen", "Beenden"),
+        "nl" => ("StreamBoard openen", "Alle geluiden stoppen", "Afsluiten"),
+        _ => ("Ouvrir StreamBoard", "Arrêter tous les sons", "Quitter"),
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let cfg_path = app.path().app_config_dir()?.join("config.json");
+            let cfg = Config::load(&cfg_path);
+            let shared = Arc::new(RwLock::new(cfg.clone()));
+            let audio = Audio::start(cfg.settings.audio.clone());
+            let bar = Arc::new(Mutex::new(BarView::default()));
+
+            // moteur + hooks
+            let (tx, rx) = channel::<Msg>();
+            let block = Arc::new(input::BlockState::default());
+            let host = AppHost { app: handle.clone(), cfg: shared.clone(), audio: audio.clone(), bar: bar.clone() };
+            let (block2, cfg2) = (block.clone(), cfg.clone());
+            std::thread::Builder::new()
+                .name("streamboard-engine".into())
+                .spawn(move || Engine::new(host, block2, cfg2).run(rx))?;
+            let (raw_tx, raw_rx) = channel();
+            let fwd = tx.clone();
+            std::thread::spawn(move || {
+                while let Ok(ev) = raw_rx.recv() {
+                    if fwd.send(Msg::Input(ev)).is_err() {
+                        break;
+                    }
+                }
+            });
+            input::start(raw_tx, block);
+            overlay::setup(&handle);
+
+            // zone de notification
+            let (l_open, l_stop, l_quit) = tray_labels(&cfg.settings.language);
+            let open = MenuItem::with_id(app, "open", l_open, true, None::<&str>)?;
+            let stop = MenuItem::with_id(app, "stop", l_stop, true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", l_quit, true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
+            let mut tray = TrayIconBuilder::with_id("main").tooltip("StreamBoard").menu(&menu);
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.show_menu_on_left_click(false)
+                .on_menu_event(|app, ev| match ev.id.as_ref() {
+                    "open" => show_main(app),
+                    "stop" => {
+                        let _ = app.state::<AppState>().engine.send(Msg::StopAll);
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, ev| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            let hidden = cfg.settings.start_hidden || std::env::args().any(|a| a == "--hidden");
+            if !hidden {
+                show_main(&handle);
+            }
+
+            app.manage(AppState { cfg: shared, cfg_path, engine: tx, audio, bar, drag_origin: Mutex::new(None) });
+            Ok(())
+        })
+        .on_window_event(|win, ev| {
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                if win.label() == "main" {
+                    let to_tray = win.app_handle().state::<AppState>().cfg.read().unwrap().settings.close_to_tray;
+                    if to_tray {
+                        api.prevent_close();
+                        let _ = win.hide();
+                    } else {
+                        win.app_handle().exit(0);
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_config,
+            save_config,
+            list_audio_devices,
+            download_url,
+            preview_sound,
+            play_sound_id,
+            play_tirage,
+            stop_all,
+            start_capture,
+            cancel_capture,
+            export_config,
+            import_config,
+            cache_info,
+            clear_cache,
+            get_bar_state,
+            bar_pick,
+            bar_close,
+            bar_drag_start,
+            bar_drag,
+            bar_drag_end
+        ])
+        .run(tauri::generate_context!())
+        .expect("erreur au lancement de StreamBoard");
+}

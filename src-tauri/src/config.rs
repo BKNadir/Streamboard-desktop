@@ -1,0 +1,338 @@
+//! Modèle de configuration de StreamBoard, sauvegardé en JSON.
+//!
+//! Le même format sert pour l'export/import (`.streamboard`).
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+pub const CONFIG_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Config {
+    pub version: u32,
+    pub settings: Settings,
+    /// L'ordre de cette liste est l'ordre des titres dans la barre.
+    pub sounds: Vec<Sound>,
+    pub triggers: Vec<Trigger>,
+    pub tirages: Vec<Tirage>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            version: CONFIG_VERSION,
+            settings: Settings::default(),
+            sounds: Vec::new(),
+            triggers: Vec::new(),
+            tirages: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub language: String,
+    pub launch_at_startup: bool,
+    pub start_hidden: bool,
+    pub close_to_tray: bool,
+    pub check_updates: bool,
+    /// Seuil de l'appui long (ms).
+    pub long_press_ms: u64,
+    /// Fenêtre entre deux clics pour un double/triple clic (ms).
+    pub multi_click_ms: u64,
+    pub bar: BarSettings,
+    pub audio: AudioSettings,
+    /// Dossier de cache des sons téléchargés ; `None` = dossier temporaire.
+    pub cache_dir: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: "fr".into(),
+            launch_at_startup: false,
+            start_hidden: false,
+            close_to_tray: true,
+            check_updates: true,
+            long_press_ms: 400,
+            multi_click_ms: 250,
+            bar: BarSettings::default(),
+            audio: AudioSettings::default(),
+            cache_dir: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum BarPosition {
+    #[default]
+    Floating,
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BarSettings {
+    pub position: BarPosition,
+    /// Position de la barre flottante (pixels physiques), `None` = centrée en bas.
+    pub float_x: Option<i32>,
+    pub float_y: Option<i32>,
+    /// Fermeture automatique sans action (ms), 0 = jamais.
+    pub auto_close_ms: u64,
+}
+
+impl Default for BarSettings {
+    fn default() -> Self {
+        Self { position: BarPosition::Floating, float_x: None, float_y: None, auto_close_ms: 4000 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AudioSettings {
+    /// Nom du périphérique de sortie principal ; `None` = périphérique par défaut.
+    pub output: Option<String>,
+    /// Sortie d'écoute (casque) ; `None` = désactivée.
+    pub monitor: Option<String>,
+    /// Micro à mélanger avec les sons (phase 2).
+    pub input: Option<String>,
+    /// Périphérique de capture pour l'onglet Enregistrement (phase 2).
+    pub capture: Option<String>,
+    pub volume_sounds: f32,
+    pub volume_monitor: f32,
+    pub volume_mic: f32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            output: None,
+            monitor: None,
+            input: None,
+            capture: None,
+            volume_sounds: 0.8,
+            volume_monitor: 0.5,
+            volume_mic: 1.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Sound {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub group: String,
+    pub source: SoundSource,
+    #[serde(default = "one")]
+    pub volume: f32,
+    #[serde(default)]
+    pub mode: PlayMode,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SoundSource {
+    File { path: String },
+    Url { url: String },
+    Recording { path: String },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayMode {
+    /// Arrête la lecture en cours de ce son puis le relance (comme le plugin).
+    #[default]
+    Restart,
+    /// Superpose une nouvelle lecture.
+    Overlap,
+    /// Si le son joue déjà, l'arrête ; sinon le lance.
+    StopIfPlaying,
+    /// Joue en boucle jusqu'au prochain déclenchement.
+    Loop,
+}
+
+/// Un déclencheur : une touche, un bouton ou la molette, avec ses gestes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Trigger {
+    pub id: String,
+    pub input: InputSpec,
+    /// Le jeu ne reçoit pas la touche si `true`.
+    #[serde(default = "yes")]
+    pub block: bool,
+    #[serde(default)]
+    pub gestures: Vec<GestureBinding>,
+    /// Pour la molette : nombre de crans dans la fenêtre de temps.
+    #[serde(default)]
+    pub wheel: Option<WheelSpec>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum InputSpec {
+    /// Touche clavier (code virtuel Windows) + modificateurs.
+    Key { vk: u32, #[serde(default)] mods: Mods },
+    Mouse { button: MouseButton, #[serde(default)] mods: Mods },
+    Wheel { up: bool, #[serde(default)] mods: Mods },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+    X1,
+    X2,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum Gesture {
+    Single,
+    Double,
+    Triple,
+    Long,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GestureBinding {
+    pub gesture: Gesture,
+    pub action: Action,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WheelSpec {
+    pub notches: u32,
+    pub window_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Action {
+    /// Joue le son sélectionné dans la barre de ce groupe.
+    #[serde(rename_all = "camelCase")]
+    PlaySelected { group: String },
+    /// Ouvre la barre de sélection sur ce groupe ("" = tous les sons).
+    #[serde(rename_all = "camelCase")]
+    OpenBar { group: String },
+    #[serde(rename_all = "camelCase")]
+    PlaySound { sound_id: String },
+    #[serde(rename_all = "camelCase")]
+    PlayTirage { tirage_id: String },
+    StopAll,
+}
+
+/// Une liste de sons : chaque lecture tire un son au hasard.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tirage {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub sound_ids: Vec<String>,
+    #[serde(default = "yes")]
+    pub no_repeat: bool,
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Config {
+        match std::fs::read_to_string(path) {
+            Ok(text) => match serde_json::from_str::<Config>(&text) {
+                Ok(c) => c,
+                Err(e) => {
+                    log::error!("config illisible ({e}), sauvegarde en .bak et config par défaut");
+                    let _ = std::fs::copy(path, path.with_extension("json.bak"));
+                    Config::default()
+                }
+            },
+            Err(_) => Config::default(),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Sons visibles dans la barre pour un groupe ("" = tous), dans l'ordre.
+    pub fn bar_sounds(&self, group: &str) -> Vec<&Sound> {
+        self.sounds.iter().filter(|s| group.is_empty() || s.group == group).collect()
+    }
+
+    pub fn cache_dir(&self) -> PathBuf {
+        match &self.settings.cache_dir {
+            Some(d) if !d.is_empty() => PathBuf::from(d),
+            _ => std::env::temp_dir().join("StreamBoard").join("cache"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_json() {
+        let mut c = Config::default();
+        c.sounds.push(Sound {
+            id: "s1".into(),
+            name: "Airhorn".into(),
+            group: "Fun".into(),
+            source: SoundSource::Url { url: "https://exemple.com/a.mp3".into() },
+            volume: 0.8,
+            mode: PlayMode::Restart,
+        });
+        c.triggers.push(Trigger {
+            id: "t1".into(),
+            input: InputSpec::Mouse { button: MouseButton::X2, mods: Mods::default() },
+            block: true,
+            gestures: vec![
+                GestureBinding { gesture: Gesture::Single, action: Action::PlaySelected { group: "Fun".into() } },
+                GestureBinding { gesture: Gesture::Long, action: Action::OpenBar { group: "Fun".into() } },
+            ],
+            wheel: None,
+        });
+        let text = serde_json::to_string(&c).unwrap();
+        assert!(text.contains("\"type\":\"openBar\""));
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(c, back);
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let c: Config = serde_json::from_str("{\"sounds\":[]}").unwrap();
+        assert_eq!(c.settings.long_press_ms, 400);
+        assert_eq!(c.settings.bar.position, BarPosition::Floating);
+    }
+}

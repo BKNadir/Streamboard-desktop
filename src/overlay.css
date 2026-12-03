@@ -1,0 +1,151 @@
+/* Hauteurs à garder en phase avec src-tauri/src/overlay.rs : barre 64px, recherche 58px. */
+:root {
+  --accent: #7dd3fc;
+  --bg: rgba(15, 20, 28, 0.92);
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+  color: #e5e7eb;
+}
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  height: 100%;
+}
+#bar-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+}
+#bar-root.pos-top {
+  justify-content: flex-start;
+}
+.bar {
+  height: 64px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  background: var(--bg);
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  border-radius: 14px;
+}
+/* collée au bord : pleine largeur, pas d'arrondi, bordure seulement côté écran */
+.pos-top .bar {
+  border-radius: 0;
+  border-width: 0 0 1px 0;
+}
+.pos-bottom .bar {
+  border-radius: 0;
+  border-width: 1px 0 0 0;
+}
+.handle {
+  width: 20px;
+  text-align: center;
+  color: #64748b;
+  cursor: grab;
+  font-size: 18px;
+  touch-action: none;
+}
+.brand {
+  display: flex;
+  flex-direction: column;
+  min-width: 90px;
+  padding-right: 10px;
+  border-right: 1px solid #1e293b;
+  font-size: 13px;
+}
+.brand .muted {
+  font-size: 11px;
+}
+.muted {
+  color: #94a3b8;
+}
+.strip {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.item {
+  flex: 0 0 auto;
+  width: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #cbd5e1;
+  border-radius: 10px;
+  padding: 5px 4px;
+  font: inherit;
+  cursor: pointer;
+}
+.item .name {
+  font-size: 13px;
+  max-width: 92px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.item .code {
+  font-size: 11px;
+  color: #64748b;
+}
+.item.sel {
+  width: 150px;
+  border-color: var(--accent);
+  background: rgba(125, 211, 252, 0.14);
+  color: #f8fafc;
+}
+.item.sel .name {
+  font-size: 15px;
+  font-weight: 600;
+  max-width: 140px;
+}
+.item.sel .code {
+  color: var(--accent);
+}
+.empty {
+  color: #94a3b8;
+  font-size: 13px;
+}
+.search {
+  align-self: center;
+  height: 52px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.digits {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.match {
+  font-size: 15px;
+  font-weight: 600;
+}
+.kbd {
+  font-size: 11px;
+  color: #94a3b8;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
