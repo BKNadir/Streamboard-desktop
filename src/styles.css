@@ -54,10 +54,8 @@ h3.big {
   padding: 0 8px 16px;
 }
 .logo {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
-  background: var(--accent);
+  width: 26px;
+  height: 26px;
 }
 .nav-item {
   text-align: left;

@@ -13,6 +13,7 @@ async function ready<T>(cmd: string): Promise<T> {
 }
 import { listen } from "@tauri-apps/api/event";
 import "./overlay.css";
+import logoUrl from "./assets/logo.svg";
 import { h } from "./dom";
 import { setLanguage, t } from "./i18n";
 import type { BarPayload, Config } from "./types";
@@ -79,6 +80,7 @@ function render({ view, position }: BarPayload): void {
     "section",
     { class: "bar", "aria-label": t("bar.label") },
     handle,
+    h("img", { class: "logo", src: logoUrl, alt: "" }),
     h("div", { class: "brand" }, h("strong", {}, "StreamBoard"), h("span", { class: "muted" }, view.group || t("common.allSounds"))),
     h("div", { class: "strip" }, slots),
   );

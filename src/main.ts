@@ -15,6 +15,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import "./styles.css";
+import logoUrl from "./assets/logo.svg";
 import { h, option } from "./dom";
 import { LANGUAGES, setLanguage, t } from "./i18n";
 import { inputLabel, sameInput } from "./keys";
@@ -218,7 +219,7 @@ function sidebar(): HTMLElement {
   return h(
     "nav",
     { class: "sidebar", "aria-label": t("app.panels") },
-    h("div", { class: "brand" }, h("span", { class: "logo", "aria-hidden": "true" }), "StreamBoard"),
+    h("div", { class: "brand" }, h("img", { class: "logo", src: logoUrl, alt: "" }), "StreamBoard"),
     tabs.map((x) =>
       h(
         "button",
