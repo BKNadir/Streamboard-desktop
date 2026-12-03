@@ -1,0 +1,63 @@
+# Compile StreamBoard Desktop sous Windows et publie une release GitHub,
+# uniquement quand un tag de version est poussé (aucun build sur les commits).
+#
+#   v0.2.0         → release
+#   v0.2.0-pre.1   → prerelease (tout tag avec un « - » : -pre, -beta, -rc…)
+#
+# La version du tag (sans le suffixe) doit être celle de src-tauri/tauri.conf.json.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la version du tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $base = ($tag -replace '^v', '') -replace '-.*$', ''
+          $app = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($base -ne $app) {
+            Write-Error "Le tag $tag ne correspond pas à la version de l'application ($app)."
+            exit 1
+          }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-workspaces: src-tauri
+
+      - name: Dépendances npm
+        run: npm ci
+
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Compiler et publier la release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: StreamBoard Desktop ${{ github.ref_name }}
+          releaseBody: |
+            Installateur Windows (x64) : `.exe` (recommandé) ou `.msi`.
+            Windows SmartScreen peut avertir que l'application n'est pas signée : « Informations complémentaires » → « Exécuter quand même ».
+
+            Soutenir le projet : https://ko-fi.com/bknadir
+          releaseDraft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}

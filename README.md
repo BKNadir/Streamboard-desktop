@@ -47,6 +47,20 @@ cd src-tauri
 cargo test
 ```
 
+## Publier une version
+
+Les builds GitHub se font **uniquement sur un tag** de version :
+
+```powershell
+git tag -a v0.2.0 -m "StreamBoard Desktop 0.2.0"        # release
+git tag -a v0.2.0-pre.1 -m "StreamBoard Desktop 0.2.0"  # prerelease
+git push origin <tag>
+```
+
+Le workflow `Release` compile l'installateur Windows et crée la release GitHub
+(prerelease si le tag contient un « - »). La version du tag doit être celle de
+`src-tauri/tauri.conf.json`.
+
 ## Organisation
 
 ```
