@@ -79,7 +79,9 @@ pub enum BarPosition {
 pub struct BarSettings {
     pub position: BarPosition,
     /// Centre de la barre flottante, en fraction de l'écran (0..1).
+    #[serde(deserialize_with = "fraction_or_default")]
     pub float_x: f32,
+    #[serde(deserialize_with = "fraction_or_default_y")]
     pub float_y: f32,
     /// Fermeture automatique sans action (ms), 0 = jamais.
     pub auto_close_ms: u64,
@@ -89,6 +91,23 @@ pub struct BarSettings {
     pub dim_opacity: f32,
     /// Taille du texte de la barre (1 = normal).
     pub text_scale: f32,
+}
+
+/// Les anciennes configs avaient ici `null` ou des pixels : on revient au défaut.
+fn fraction_or<'de, D: serde::Deserializer<'de>>(d: D, default: f32) -> Result<f32, D::Error> {
+    let v = Option::<f64>::deserialize(d)?;
+    Ok(match v {
+        Some(x) if (0.0..=1.0).contains(&x) => x as f32,
+        _ => default,
+    })
+}
+
+fn fraction_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    fraction_or(d, 0.5)
+}
+
+fn fraction_or_default_y<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    fraction_or(d, 0.8)
 }
 
 impl Default for BarSettings {
@@ -106,7 +125,7 @@ impl Default for BarSettings {
 }
 
 /// Choix d'un périphérique audio.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
 #[serde(tag = "use", content = "name", rename_all = "camelCase")]
 pub enum DeviceChoice {
     /// Non défini : on suit le périphérique par défaut de Windows.
@@ -116,6 +135,31 @@ pub enum DeviceChoice {
     Off,
     /// Un périphérique précis, par son nom.
     Device(String),
+}
+
+/// Accepte aussi l'ancien format (`null` = défaut, `"nom"` = périphérique).
+impl<'de> Deserialize<'de> for DeviceChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(tag = "use", content = "name", rename_all = "camelCase")]
+        enum Tagged {
+            Default,
+            Off,
+            Device(String),
+        }
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Any {
+            Tagged(Tagged),
+            Name(String),
+            Null(()),
+        }
+        Ok(match Any::deserialize(d)? {
+            Any::Tagged(Tagged::Default) | Any::Null(()) => DeviceChoice::Default,
+            Any::Tagged(Tagged::Off) => DeviceChoice::Off,
+            Any::Tagged(Tagged::Device(n)) | Any::Name(n) => DeviceChoice::Device(n),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -375,6 +419,21 @@ mod tests {
         assert!(text.contains("\"output\":{\"use\":\"default\"}"));
         let back: Config = serde_json::from_str(&text).unwrap();
         assert_eq!(c, back);
+    }
+
+    #[test]
+    fn old_device_format_is_accepted() {
+        let c: Config = serde_json::from_str(r#"{"settings":{"audio":{"output":null,"monitor":"Casque","input":{"use":"off"}}}}"#).unwrap();
+        assert_eq!(c.settings.audio.output, DeviceChoice::Default);
+        assert_eq!(c.settings.audio.monitor, DeviceChoice::Device("Casque".into()));
+        assert_eq!(c.settings.audio.input, DeviceChoice::Off);
+    }
+
+    #[test]
+    fn old_bar_position_is_accepted() {
+        let c: Config = serde_json::from_str(r#"{"settings":{"bar":{"position":"floating","floatX":null,"floatY":812}}}"#).unwrap();
+        assert_eq!(c.settings.bar.float_x, 0.5);
+        assert_eq!(c.settings.bar.float_y, 0.8);
     }
 
     #[test]
