@@ -152,5 +152,10 @@
   "bar.moveDocked": "Preview of the docked bar.",
   "bar.done": "Done",
   "bar.save": "Save",
-  "bar.close": "Close"
+  "bar.close": "Close",
+  "bar.codeLabel": "Sound code",
+  "bar.codePlaceholder": "Type a number, e.g. 07",
+  "bar.hintWheel": "Wheel ↕ scroll",
+  "bar.hintCode": "0–9 code",
+  "bar.hintEnter": "Enter confirm"
 }

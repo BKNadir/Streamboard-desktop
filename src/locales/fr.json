@@ -152,5 +152,10 @@
   "bar.moveDocked": "Aperçu de la barre collée au bord.",
   "bar.done": "Terminé",
   "bar.save": "Enregistrer",
-  "bar.close": "Fermer"
+  "bar.close": "Fermer",
+  "bar.codeLabel": "Code du son",
+  "bar.codePlaceholder": "Tape un numéro, ex. 07",
+  "bar.hintWheel": "Molette ↕ défiler",
+  "bar.hintCode": "0–9 code",
+  "bar.hintEnter": "Entrée valider"
 }

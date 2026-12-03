@@ -152,5 +152,10 @@
   "bar.moveDocked": "Vista previa de la barra pegada al borde.",
   "bar.done": "Listo",
   "bar.save": "Guardar",
-  "bar.close": "Cerrar"
+  "bar.close": "Cerrar",
+  "bar.codeLabel": "Código del sonido",
+  "bar.codePlaceholder": "Escribe un número, p. ej. 07",
+  "bar.hintWheel": "Rueda ↕ desplazar",
+  "bar.hintCode": "0–9 código",
+  "bar.hintEnter": "Intro confirmar"
 }

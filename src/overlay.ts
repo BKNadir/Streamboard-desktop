@@ -104,7 +104,10 @@ function render(p: BarPayload): void {
     h("div", { class: `strip${slide}` }, items),
   );
 
-  const parts = (bar.position === "top" ? [barEl, search] : [search, barEl]).filter((x): x is HTMLElement => !!x);
+  const parts =
+    bar.position === "floating"
+      ? [floatingCard(p, slide)]
+      : (bar.position === "top" ? [barEl, search] : [search, barEl]).filter((x): x is HTMLElement => !!x);
   const wrap = h("div", { class: "wrap" }, parts);
   if (bar.position === "floating") {
     wrap.style.left = `${bar.floatX * 100}%`;
@@ -151,6 +154,56 @@ function render(p: BarPayload): void {
     root.onpointerdown = null;
   }
   root.replaceChildren(...layers);
+}
+
+/** Mode flottant : la carte verticale d'origine (en-tête, code, liste, aide, minuterie). */
+function floatingCard(p: BarPayload, slide: string): HTMLElement {
+  const { view, bar } = p;
+  const n = view.items.length;
+  const rows =
+    n === 0
+      ? [h("div", { class: "empty" }, t("bar.empty"))]
+      : slots(n, view.sel, VISIBLE_FLOATING).map(({ index, offset }) =>
+          h(
+            "div",
+            { class: `row${offset === 0 ? " sel" : ""}`, style: `opacity:${offset === 0 ? 1 : Math.max(0.3, 1 - Math.abs(offset) * 0.22)}` },
+            h("span", { class: "code" }, view.items[index].code),
+            h("span", { class: "name" }, view.items[index].name),
+          ),
+        );
+  const codeText = view.searching ? view.code.padEnd(2, "_") : "";
+  return h(
+    "section",
+    { class: "card", "aria-label": t("bar.label") },
+    h(
+      "header",
+      { class: "card-head" },
+      h("img", { class: "logo", src: logoUrl, alt: "" }),
+      h("strong", {}, "StreamBoard"),
+      h("span", { class: "muted" }, `· ${view.group || t("common.allSounds")}`),
+    ),
+    h(
+      "div",
+      { class: "card-code" },
+      h("div", { class: "label" }, t("bar.codeLabel")),
+      h(
+        "div",
+        { class: `code-box${view.searching ? " active" : ""}` },
+        view.searching ? h("span", { class: "digits" }, codeText) : h("span", { class: "placeholder" }, t("bar.codePlaceholder")),
+        view.searching ? h("span", { class: view.found ? "match" : "muted" }, view.found ? view.items[view.sel]?.name ?? "" : t("bar.noMatch")) : null,
+      ),
+    ),
+    h("div", { class: `list${slide}` }, rows),
+    h(
+      "footer",
+      { class: "hints" },
+      h("span", { class: "kbd" }, t("bar.hintWheel")),
+      h("span", { class: "kbd" }, t("bar.hintCode")),
+      h("span", { class: "kbd" }, t("bar.hintEnter")),
+      h("span", { class: "kbd" }, t("bar.escCancel")),
+    ),
+    bar.autoCloseMs > 0 ? h("div", { class: "timer", style: `animation-duration:${bar.autoCloseMs}ms` }) : null,
+  );
 }
 
 // placement de la barre flottante (mode « placer la barre » seulement)

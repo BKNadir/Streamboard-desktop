@@ -152,5 +152,10 @@
   "bar.moveDocked": "Anteprima della barra agganciata.",
   "bar.done": "Fatto",
   "bar.save": "Salva",
-  "bar.close": "Chiudi"
+  "bar.close": "Chiudi",
+  "bar.codeLabel": "Codice del suono",
+  "bar.codePlaceholder": "Digita un numero, es. 07",
+  "bar.hintWheel": "Rotellina ↕ scorri",
+  "bar.hintCode": "0–9 codice",
+  "bar.hintEnter": "Invio conferma"
 }

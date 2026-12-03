@@ -152,5 +152,10 @@
   "bar.moveDocked": "Vorschau der angedockten Leiste.",
   "bar.done": "Fertig",
   "bar.save": "Speichern",
-  "bar.close": "Schließen"
+  "bar.close": "Schließen",
+  "bar.codeLabel": "Sound-Code",
+  "bar.codePlaceholder": "Gib eine Nummer ein, z. B. 07",
+  "bar.hintWheel": "Mausrad ↕ blättern",
+  "bar.hintCode": "0–9 Code",
+  "bar.hintEnter": "Enter bestätigen"
 }

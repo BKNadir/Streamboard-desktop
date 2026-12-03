@@ -152,5 +152,10 @@
   "bar.moveDocked": "Voorbeeld van de vastgezette balk.",
   "bar.done": "Klaar",
   "bar.save": "Opslaan",
-  "bar.close": "Sluiten"
+  "bar.close": "Sluiten",
+  "bar.codeLabel": "Geluidscode",
+  "bar.codePlaceholder": "Typ een nummer, bv. 07",
+  "bar.hintWheel": "Scrollwiel ↕ bladeren",
+  "bar.hintCode": "0–9 code",
+  "bar.hintEnter": "Enter bevestigen"
 }
