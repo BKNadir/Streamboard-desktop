@@ -18,8 +18,11 @@ async function ready<T>(cmd: string): Promise<T> {
 }
 
 const root = document.getElementById("bar-root")!;
-/** 2 sons avant, le son sélectionné, 2 sons après. */
-const VISIBLE = 5;
+import logoUrl from "./assets/logo.svg";
+
+/** Flottante : 3 sons de chaque côté. Collée (île) : 2 de chaque côté. */
+const VISIBLE_FLOATING = 7;
+const VISIBLE_DOCKED = 5;
 let lastSel: number | null = null;
 let lastGroup: string | null = null;
 /** Position choisie pendant le placement, enregistrée seulement avec « Enregistrer ». */
@@ -31,9 +34,9 @@ async function syncLanguage(): Promise<void> {
 }
 
 /** Indices affichés : le son sélectionné toujours au centre, la liste tourne autour. */
-function slots(n: number, sel: number): { index: number; offset: number }[] {
+function slots(n: number, sel: number, visible: number): { index: number; offset: number }[] {
   if (n === 0) return [];
-  const count = Math.min(VISIBLE, n);
+  const count = Math.min(visible, n);
   const before = Math.floor((count - 1) / 2);
   const out: { index: number; offset: number }[] = [];
   for (let k = -before; k < count - before; k++) {
@@ -66,7 +69,7 @@ function render(p: BarPayload): void {
   const items =
     n === 0
       ? [h("span", { class: "empty" }, t("bar.empty"))]
-      : slots(n, view.sel).map(({ index, offset }) =>
+      : slots(n, view.sel, bar.position === "floating" ? VISIBLE_FLOATING : VISIBLE_DOCKED).map(({ index, offset }) =>
           h(
             "div",
             { class: `item${offset === 0 ? " sel" : ""}`, style: `opacity:${offset === 0 ? 1 : Math.max(0.3, 1 - Math.abs(offset) * 0.22)}` },
@@ -86,9 +89,18 @@ function render(p: BarPayload): void {
       )
     : null;
 
+  // flottante : le look d'origine (logo, nom, groupe) ; collée : île compacte
+  const brand =
+    bar.position === "floating"
+      ? [
+          h("img", { class: "logo", src: logoUrl, alt: "" }),
+          h("div", { class: "brand" }, h("strong", {}, "StreamBoard"), h("span", { class: "muted" }, view.group || t("common.allSounds"))),
+        ]
+      : [];
   const barEl = h(
     "section",
     { class: "bar", "aria-label": t("bar.label") },
+    brand,
     h("div", { class: `strip${slide}` }, items),
   );
 

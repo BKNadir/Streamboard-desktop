@@ -46,7 +46,9 @@ pub fn update(app: &AppHandle, cfg: &Config, view: &BarView, move_mode: bool) {
     let payload = BarPayload { view: view.clone(), bar: cfg.settings.bar.clone(), move_mode };
     if !view.open && !move_mode {
         let _ = win.emit("bar-state", payload);
-        let _ = win.hide();
+        // toujours traversable une fois cachée, au cas où
+        let _ = win.set_ignore_cursor_events(true);
+        hide(&win);
         return;
     }
     if let Some(m) = target_monitor(app) {
@@ -57,6 +59,19 @@ pub fn update(app: &AppHandle, cfg: &Config, view: &BarView, move_mode: bool) {
     let _ = win.set_ignore_cursor_events(!move_mode);
     let _ = win.emit("bar-state", payload);
     show_no_activate(&win);
+}
+
+/// La fenêtre est affichée directement par Windows (sans activation) : Tauri
+/// ne le sait pas et ignorerait `hide()`. On la cache donc de la même façon.
+fn hide(win: &WebviewWindow) {
+    #[cfg(windows)]
+    {
+        win32::hide(win);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = win.hide();
+    }
 }
 
 fn show_no_activate(win: &WebviewWindow) {
@@ -87,6 +102,13 @@ mod win32 {
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
             let add = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as isize;
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex | add);
+        }
+    }
+
+    pub fn hide(win: &WebviewWindow) {
+        let Some(h) = hwnd(win) else { return };
+        unsafe {
+            let _ = ShowWindow(h, SW_HIDE);
         }
     }
 
