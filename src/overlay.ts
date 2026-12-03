@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import "./overlay.css";
-import logoUrl from "./assets/logo.svg";
 import { h } from "./dom";
 import { setLanguage, t } from "./i18n";
 import type { BarPayload, Config } from "./types";
@@ -19,7 +18,8 @@ async function ready<T>(cmd: string): Promise<T> {
 }
 
 const root = document.getElementById("bar-root")!;
-const VISIBLE = 7;
+/** 2 sons avant, le son sélectionné, 2 sons après. */
+const VISIBLE = 5;
 let lastSel: number | null = null;
 let lastGroup: string | null = null;
 
@@ -87,8 +87,6 @@ function render(p: BarPayload): void {
   const barEl = h(
     "section",
     { class: "bar", "aria-label": t("bar.label") },
-    h("img", { class: "logo", src: logoUrl, alt: "" }),
-    h("div", { class: "brand" }, h("strong", {}, "StreamBoard"), h("span", { class: "muted" }, view.group || t("common.allSounds"))),
     h("div", { class: `strip${slide}` }, items),
   );
 

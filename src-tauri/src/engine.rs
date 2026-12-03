@@ -338,6 +338,17 @@ impl<H: Host> Engine<H> {
                 let idx = self.cfg.triggers.iter().position(|t| {
                     input::main_of(&t.input) == Some(m) && input::mods_of(&t.input) == ev.mods
                 });
+                if idx.is_none() {
+                    // diagnostic : bonne touche mais pas les mêmes modificateurs
+                    if let Some(t) = self.cfg.triggers.iter().find(|t| input::main_of(&t.input) == Some(m)) {
+                        log::debug!(
+                            "touche du raccourci « {} » reçue avec d'autres modificateurs ({:?} au lieu de {:?})",
+                            t.id,
+                            ev.mods,
+                            input::mods_of(&t.input)
+                        );
+                    }
+                }
                 if let Some(i) = idx {
                     log::debug!("déclencheur « {} » appuyé", self.cfg.triggers[i].id);
                     self.active.insert(m, i);
