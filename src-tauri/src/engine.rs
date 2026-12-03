@@ -397,23 +397,20 @@ impl<H: Host> Engine<H> {
             Action::OpenBar { group } => {
                 if self.bar.view.open {
                     self.close_bar();
-                    return;
+                } else {
+                    self.open_bar(&group, now);
                 }
-                let items: Vec<BarItem> = self
-                    .cfg
-                    .bar_sounds(&group)
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| BarItem { id: s.id.clone(), name: s.name.clone(), code: format!("{:02}", i + 1) })
-                    .collect();
-                let sel = self
-                    .selected
-                    .get(&group)
-                    .and_then(|id| items.iter().position(|it| &it.id == id))
-                    .unwrap_or(0);
-                self.bar.open(&group, items, sel, now);
-                self.block.bar_open.store(true, Ordering::Relaxed);
-                self.host.bar(&self.bar.view);
+            }
+            Action::BarStep { group, forward } => {
+                if self.bar.view.open {
+                    if let BarResult::Changed = self.bar.step(forward, now) {
+                        self.remember_selection();
+                        self.host.bar(&self.bar.view);
+                    }
+                } else {
+                    // premier cran : on ouvre la barre sur le son déjà sélectionné
+                    self.open_bar(&group, now);
+                }
             }
             Action::PlaySelected { group } => {
                 let id = if self.bar.view.open && self.bar.view.group == group {
@@ -435,6 +432,20 @@ impl<H: Host> Engine<H> {
             Action::PlayTirage { tirage_id } => self.play_tirage(&tirage_id),
             Action::StopAll => self.host.stop_all(),
         }
+    }
+
+    fn open_bar(&mut self, group: &str, now: Instant) {
+        let items: Vec<BarItem> = self
+            .cfg
+            .bar_sounds(group)
+            .iter()
+            .enumerate()
+            .map(|(i, s)| BarItem { id: s.id.clone(), name: s.name.clone(), code: format!("{:02}", i + 1) })
+            .collect();
+        let sel = self.selected.get(group).and_then(|id| items.iter().position(|it| &it.id == id)).unwrap_or(0);
+        self.bar.open(group, items, sel, now);
+        self.block.bar_open.store(true, Ordering::Relaxed);
+        self.host.bar(&self.bar.view);
     }
 
     fn remember_selection(&mut self) {
@@ -574,6 +585,39 @@ mod tests {
         assert_eq!(host.0.borrow().played, vec!["s1", "s5"]);
         assert!(!e.bar.view.open);
         assert!(!block.bar_open.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn keyboard_knob_steps_the_bar() {
+        let (mut e, host, _b) = setup();
+        let mut cfg = e.cfg.clone();
+        for (vk, forward) in [(0x80u32, false), (0x81u32, true)] {
+            cfg.triggers.push(Trigger {
+                id: format!("k{vk}"),
+                input: InputSpec::Key { vk, mods: Mods::default() },
+                block: true,
+                gestures: vec![GestureBinding { gesture: Gesture::Single, action: Action::BarStep { group: "Fun".into(), forward } }],
+                wheel: None,
+            });
+        }
+        e.set_config(cfg);
+        let t = Instant::now();
+        let turn = |e: &mut Engine<TestHost>, vk: u32| {
+            e.handle(ev(RawKind::Down(MainInput::Key(vk)), t), t);
+            e.handle(ev(RawKind::Up(MainInput::Key(vk)), t), t);
+        };
+        turn(&mut e, 0x81); // F18 : ouvre la barre
+        assert!(e.bar.view.open);
+        assert_eq!(e.bar.view.sel, 0);
+        turn(&mut e, 0x81);
+        turn(&mut e, 0x81);
+        assert_eq!(e.bar.view.sel, 2);
+        turn(&mut e, 0x80); // F17 : précédent
+        assert_eq!(e.bar.view.sel, 1);
+        // clic simple sur X2 : joue s2
+        e.handle(ev(RawKind::Down(X2), t), t);
+        e.handle(ev(RawKind::Up(X2), t), t);
+        assert_eq!(host.0.borrow().played, vec!["s2"]);
     }
 
     #[test]

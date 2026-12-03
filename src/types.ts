@@ -25,7 +25,8 @@ export type Action =
   | { type: "openBar"; group: string }
   | { type: "playSound"; soundId: string }
   | { type: "playTirage"; tirageId: string }
-  | { type: "stopAll" };
+  | { type: "stopAll" }
+  | { type: "barStep"; group: string; forward: boolean };
 
 export interface GestureBinding {
   gesture: Gesture;

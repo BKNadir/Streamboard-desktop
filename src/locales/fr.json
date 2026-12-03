@@ -138,5 +138,9 @@
   "settings.notUsed": "Ne pas utiliser",
   "settings.devices": "Périphériques",
   "settings.noOutputWarn": "Aucune sortie n'est utilisée : les sons ne seront entendus nulle part.",
-  "settings.sameOutputNote": "Écoute et sortie principale sont le même périphérique : le son n'y sera joué qu'une fois."
+  "settings.sameOutputNote": "Écoute et sortie principale sont le même périphérique : le son n'y sera joué qu'une fois.",
+  "action.barNext": "Barre : son suivant",
+  "action.barPrev": "Barre : son précédent",
+  "action.barNext.short": "barre « {group} » → suivant",
+  "action.barPrev.short": "barre « {group} » → précédent"
 }

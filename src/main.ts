@@ -99,6 +99,8 @@ function actionLabel(a: Action): string {
       return t("action.playTirage.short", { name: cfg.tirages.find((x) => x.id === a.tirageId)?.name ?? "?" });
     case "stopAll":
       return t("action.stopAll");
+    case "barStep":
+      return t(a.forward ? "action.barNext.short" : "action.barPrev.short", { group: groupLabel(a.group) });
   }
 }
 
@@ -107,9 +109,21 @@ function triggerSummary(tr: Trigger): string {
   return tr.gestures.map((g) => `${t(`gesture.${g.gesture}`)} → ${actionLabel(g.action)}`).join(" · ");
 }
 
-function defaultAction(type: Action["type"]): Action {
+type UiAction = Exclude<Action["type"], "barStep"> | "barNext" | "barPrev";
+
+function uiType(a: Action | null): UiAction | "none" {
+  if (!a) return "none";
+  if (a.type === "barStep") return a.forward ? "barNext" : "barPrev";
+  return a.type;
+}
+
+function defaultAction(type: UiAction): Action {
   const g = groups()[0] ?? "";
   switch (type) {
+    case "barNext":
+      return { type: "barStep", group: g, forward: true };
+    case "barPrev":
+      return { type: "barStep", group: g, forward: false };
     case "playSelected":
       return { type, group: g };
     case "openBar":
@@ -357,17 +371,17 @@ function gestureRow(tr: Trigger, g: Gesture, label: string): HTMLElement[] {
 }
 
 function actionEditor(a: Action | null, set: (a: Action | null) => void): HTMLElement {
-  const types: (Action["type"] | "none")[] = ["none", "playSelected", "openBar", "playSound", "playTirage", "stopAll"];
+  const types: (UiAction | "none")[] = ["none", "playSelected", "openBar", "barNext", "barPrev", "playSound", "playTirage", "stopAll"];
   const typeSel = h(
     "select",
     { "aria-label": t("shortcuts.action"), onchange: (e: Event) => {
-      const v = (e.target as HTMLSelectElement).value as Action["type"] | "none";
+      const v = (e.target as HTMLSelectElement).value as UiAction | "none";
       set(v === "none" ? null : defaultAction(v));
     } },
-    types.map((x) => option(x, t(`action.${x}`), (a?.type ?? "none") === x)),
+    types.map((x) => option(x, t(`action.${x}`), uiType(a) === x)),
   );
   let target: HTMLElement | null = null;
-  if (a && (a.type === "playSelected" || a.type === "openBar")) {
+  if (a && (a.type === "playSelected" || a.type === "openBar" || a.type === "barStep")) {
     const opts = ["", ...groups()];
     target = h(
       "select",

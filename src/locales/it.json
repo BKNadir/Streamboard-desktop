@@ -138,5 +138,9 @@
   "settings.notUsed": "Non usare",
   "settings.devices": "Dispositivi",
   "settings.noOutputWarn": "Nessuna uscita in uso: i suoni non si sentiranno da nessuna parte.",
-  "settings.sameOutputNote": "Ascolto e uscita principale sono lo stesso dispositivo: il suono viene riprodotto una sola volta."
+  "settings.sameOutputNote": "Ascolto e uscita principale sono lo stesso dispositivo: il suono viene riprodotto una sola volta.",
+  "action.barNext": "Barra: suono successivo",
+  "action.barPrev": "Barra: suono precedente",
+  "action.barNext.short": "barra «{group}» → successivo",
+  "action.barPrev.short": "barra «{group}» → precedente"
 }

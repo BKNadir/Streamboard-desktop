@@ -138,5 +138,9 @@
   "settings.notUsed": "Don't use",
   "settings.devices": "Devices",
   "settings.noOutputWarn": "No output is used: sounds won't be heard anywhere.",
-  "settings.sameOutputNote": "Monitor and main output are the same device: sounds play there only once."
+  "settings.sameOutputNote": "Monitor and main output are the same device: sounds play there only once.",
+  "action.barNext": "Bar: next sound",
+  "action.barPrev": "Bar: previous sound",
+  "action.barNext.short": "bar “{group}” → next",
+  "action.barPrev.short": "bar “{group}” → previous"
 }

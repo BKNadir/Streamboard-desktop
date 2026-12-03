@@ -259,6 +259,10 @@ pub enum Action {
     #[serde(rename_all = "camelCase")]
     PlayTirage { tirage_id: String },
     StopAll,
+    /// Barre : titre suivant / précédent (ouvre la barre si elle est fermée).
+    /// Pratique pour une molette de clavier (ex. Keychron mappée sur F17/F18).
+    #[serde(rename_all = "camelCase")]
+    BarStep { group: String, forward: bool },
 }
 
 /// Une liste de sons : chaque lecture tire un son au hasard.

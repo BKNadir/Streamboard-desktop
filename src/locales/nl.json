@@ -138,5 +138,9 @@
   "settings.notUsed": "Niet gebruiken",
   "settings.devices": "Apparaten",
   "settings.noOutputWarn": "Er wordt geen uitvoer gebruikt: de geluiden zijn nergens te horen.",
-  "settings.sameOutputNote": "Meeluisteren en hoofduitvoer zijn hetzelfde apparaat: het geluid speelt daar maar één keer."
+  "settings.sameOutputNote": "Meeluisteren en hoofduitvoer zijn hetzelfde apparaat: het geluid speelt daar maar één keer.",
+  "action.barNext": "Balk: volgend geluid",
+  "action.barPrev": "Balk: vorig geluid",
+  "action.barNext.short": "balk ‘{group}’ → volgende",
+  "action.barPrev.short": "balk ‘{group}’ → vorige"
 }
