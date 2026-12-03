@@ -104,7 +104,7 @@
   "settings.volumeMonitor": "Volume di ascolto",
   "settings.bar": "Barra di selezione",
   "settings.position": "Posizione",
-  "settings.dockedNote": "Agganciata in alto o in basso, la barra occupa tutta la larghezza e la rotellina scorre solo i titoli.",
+  "settings.dockedNote": "Agganciata in alto o in basso, la barra è centrata e tocca il bordo; la rotellina scorre solo i titoli.",
   "settings.autoClose": "Chiusura automatica",
   "settings.never": "Mai",
   "settings.afterSeconds": "Dopo {n} s di inattività",

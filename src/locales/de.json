@@ -104,7 +104,7 @@
   "settings.volumeMonitor": "Mithör-Lautstärke",
   "settings.bar": "Auswahlleiste",
   "settings.position": "Position",
-  "settings.dockedNote": "Oben oder unten angedockt nimmt die Leiste die ganze Breite ein und das Mausrad blättert nur durch die Titel.",
+  "settings.dockedNote": "Oben oder unten angedockt ist die Leiste zentriert und berührt den Rand; das Mausrad blättert nur durch die Titel.",
   "settings.autoClose": "Automatisch schließen",
   "settings.never": "Nie",
   "settings.afterSeconds": "Nach {n} s ohne Aktion",

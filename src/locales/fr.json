@@ -104,7 +104,7 @@
   "settings.volumeMonitor": "Volume d'écoute",
   "settings.bar": "Barre de sélection",
   "settings.position": "Position",
-  "settings.dockedNote": "Collée en haut ou en bas, la barre occupe toute la largeur de l'écran et la molette fait seulement défiler les titres.",
+  "settings.dockedNote": "Collée en haut ou en bas, la barre est centrée et touche le bord de l'écran ; la molette fait seulement défiler les titres.",
   "settings.autoClose": "Fermeture automatique",
   "settings.never": "Jamais",
   "settings.afterSeconds": "Après {n} s sans action",

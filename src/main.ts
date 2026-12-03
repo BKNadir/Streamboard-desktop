@@ -946,7 +946,7 @@ function settingsPage(): HTMLElement {
         check(t("settings.dimScreen"), s.bar.dimScreen, (v) => (s.bar.dimScreen = v)),
         s.bar.dimScreen ? rangeField(t("settings.dimOpacity"), s.bar.dimOpacity, (v) => (s.bar.dimOpacity = v), 0.1, 0.9) : null,
         field(
-          `${t("settings.textScale")} · ${Math.round(s.bar.textScale * 100)} %`,
+          `${t("settings.textScale")} · ${Math.round((s.bar.textScale ?? 1) * 100)} %`,
           h("input", {
             type: "range",
             min: "0.8",

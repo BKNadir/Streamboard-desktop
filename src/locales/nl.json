@@ -104,7 +104,7 @@
   "settings.volumeMonitor": "Meeluistervolume",
   "settings.bar": "Selectiebalk",
   "settings.position": "Positie",
-  "settings.dockedNote": "Vastgezet boven of onder neemt de balk de volle breedte in en bladert het scrollwiel alleen door de titels.",
+  "settings.dockedNote": "Vastgezet boven of onder staat de balk gecentreerd tegen de rand; het scrollwiel bladert alleen door de titels.",
   "settings.autoClose": "Automatisch sluiten",
   "settings.never": "Nooit",
   "settings.afterSeconds": "Na {n} s zonder actie",

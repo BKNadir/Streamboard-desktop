@@ -104,7 +104,7 @@
   "settings.volumeMonitor": "Monitor volume",
   "settings.bar": "Selection bar",
   "settings.position": "Position",
-  "settings.dockedNote": "Docked at the top or bottom, the bar spans the full screen width and the wheel only scrolls through titles.",
+  "settings.dockedNote": "Docked at the top or bottom, the bar is centered and touches the screen edge; the wheel only scrolls through titles.",
   "settings.autoClose": "Auto close",
   "settings.never": "Never",
   "settings.afterSeconds": "After {n} s of inactivity",

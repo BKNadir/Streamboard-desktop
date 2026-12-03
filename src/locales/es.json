@@ -104,7 +104,7 @@
   "settings.volumeMonitor": "Volumen de escucha",
   "settings.bar": "Barra de selección",
   "settings.position": "Posición",
-  "settings.dockedNote": "Pegada arriba o abajo, la barra ocupa todo el ancho y la rueda solo recorre los títulos.",
+  "settings.dockedNote": "Pegada arriba o abajo, la barra queda centrada y toca el borde; la rueda solo recorre los títulos.",
   "settings.autoClose": "Cierre automático",
   "settings.never": "Nunca",
   "settings.afterSeconds": "Tras {n} s sin acción",
