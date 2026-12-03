@@ -513,8 +513,7 @@ mod tests {
     }
 
     fn setup() -> (Engine<TestHost>, TestHost, Arc<BlockState>) {
-        let mut cfg = Config::default();
-        cfg.sounds = (1..=12).map(|i| sound(&format!("s{i}"))).collect();
+        let mut cfg = Config { sounds: (1..=12).map(|i| sound(&format!("s{i}"))).collect(), ..Default::default() };
         cfg.triggers.push(Trigger {
             id: "x2".into(),
             input: InputSpec::Mouse { button: MouseButton::X2, mods: Mods::default() },
