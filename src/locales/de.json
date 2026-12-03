@@ -148,7 +148,9 @@
   "settings.dimScreen": "Bildschirm abdunkeln, solange die Leiste offen ist",
   "settings.dimOpacity": "Abdunklung",
   "settings.textScale": "Textgröße der Leiste",
-  "bar.moveHelp": "Zieh die Leiste an die gewünschte Stelle und klicke auf Fertig.",
+  "bar.moveHelp": "Zieh die Leiste an die gewünschte Stelle und klicke auf Speichern. Esc oder ein Klick daneben bricht ab.",
   "bar.moveDocked": "Vorschau der angedockten Leiste.",
-  "bar.done": "Fertig"
+  "bar.done": "Fertig",
+  "bar.save": "Speichern",
+  "bar.close": "Schließen"
 }

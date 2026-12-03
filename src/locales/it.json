@@ -148,7 +148,9 @@
   "settings.dimScreen": "Scurisci lo schermo quando la barra è aperta",
   "settings.dimOpacity": "Oscuramento",
   "settings.textScale": "Dimensione del testo della barra",
-  "bar.moveHelp": "Trascina la barra dove vuoi, poi clicca Fatto.",
+  "bar.moveHelp": "Trascina la barra dove vuoi, poi Salva. Esc o un clic fuori per annullare.",
   "bar.moveDocked": "Anteprima della barra agganciata.",
-  "bar.done": "Fatto"
+  "bar.done": "Fatto",
+  "bar.save": "Salva",
+  "bar.close": "Chiudi"
 }

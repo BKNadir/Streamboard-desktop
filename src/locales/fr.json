@@ -148,7 +148,9 @@
   "settings.dimScreen": "Assombrir l'écran quand la barre est ouverte",
   "settings.dimOpacity": "Assombrissement",
   "settings.textScale": "Taille du texte de la barre",
-  "bar.moveHelp": "Glisse la barre où tu veux, puis clique sur Terminé.",
+  "bar.moveHelp": "Glisse la barre où tu veux, puis Enregistrer. Échap ou un clic à côté pour annuler.",
   "bar.moveDocked": "Aperçu de la barre collée au bord.",
-  "bar.done": "Terminé"
+  "bar.done": "Terminé",
+  "bar.save": "Enregistrer",
+  "bar.close": "Fermer"
 }

@@ -82,6 +82,8 @@ pub struct BlockState {
     pub bar_open: AtomicBool,
     /// Capture d'un nouveau raccourci en cours.
     pub capture: AtomicBool,
+    /// Placement de la barre en cours : Échap annule.
+    pub move_mode: AtomicBool,
     /// Entrées (avec modificateurs) à ne pas transmettre au jeu.
     pub blocked: RwLock<HashSet<InputSpec>>,
 }
@@ -97,7 +99,7 @@ impl BlockState {
                 if vk::is_modifier(k) {
                     return false;
                 }
-                if capture {
+                if capture || (k == vk::ESCAPE && self.move_mode.load(Ordering::Relaxed)) {
                     return true;
                 }
                 if bar

@@ -148,7 +148,9 @@
   "settings.dimScreen": "Oscurecer la pantalla con la barra abierta",
   "settings.dimOpacity": "Oscurecimiento",
   "settings.textScale": "Tamaño del texto de la barra",
-  "bar.moveHelp": "Arrastra la barra donde quieras y pulsa Listo.",
+  "bar.moveHelp": "Arrastra la barra donde quieras y pulsa Guardar. Esc o un clic fuera para cancelar.",
   "bar.moveDocked": "Vista previa de la barra pegada al borde.",
-  "bar.done": "Listo"
+  "bar.done": "Listo",
+  "bar.save": "Guardar",
+  "bar.close": "Cerrar"
 }

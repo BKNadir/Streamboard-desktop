@@ -148,7 +148,9 @@
   "settings.dimScreen": "Dim the screen while the bar is open",
   "settings.dimOpacity": "Dimming",
   "settings.textScale": "Bar text size",
-  "bar.moveHelp": "Drag the bar where you want, then click Done.",
+  "bar.moveHelp": "Drag the bar where you want, then Save. Esc or click outside to cancel.",
   "bar.moveDocked": "Preview of the docked bar.",
-  "bar.done": "Done"
+  "bar.done": "Done",
+  "bar.save": "Save",
+  "bar.close": "Close"
 }

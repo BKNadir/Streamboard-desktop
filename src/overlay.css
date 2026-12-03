@@ -192,13 +192,18 @@ body {
   font-size: 15px;
 }
 .move-help button {
-  background: var(--accent);
-  color: #0b0f15;
-  border: 0;
+  background: transparent;
+  color: #e5e7eb;
+  border: 1px solid #334155;
   border-radius: 8px;
   padding: 10px 18px;
   font-weight: 600;
   font-size: 14px;
   font-family: inherit;
   cursor: pointer;
+}
+.move-help button.primary {
+  background: var(--accent);
+  color: #0b0f15;
+  border-color: var(--accent);
 }

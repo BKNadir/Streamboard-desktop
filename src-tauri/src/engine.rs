@@ -34,6 +34,8 @@ pub trait Host {
     fn capture(&self, spec: InputSpec);
     fn play(&self, sound: &Sound);
     fn stop_all(&self);
+    /// Quitte le placement de la barre sans enregistrer.
+    fn end_move_mode(&self);
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -316,6 +318,10 @@ impl<H: Host> Engine<H> {
 
     fn input(&mut self, ev: RawEvent) {
         let now = ev.at;
+        if self.block.move_mode.load(Ordering::Relaxed) && ev.kind == RawKind::Down(MainInput::Key(vk::ESCAPE)) {
+            self.host.end_move_mode();
+            return;
+        }
         if self.block.capture.load(Ordering::Relaxed) {
             let spec = match ev.kind {
                 RawKind::Down(MainInput::Key(k)) if !vk::is_modifier(k) => Some(InputSpec::Key { vk: k, mods: ev.mods }),
@@ -556,6 +562,7 @@ mod tests {
             self.0.borrow_mut().played.push(s.id.clone());
         }
         fn stop_all(&self) {}
+        fn end_move_mode(&self) {}
     }
 
     fn sound(id: &str) -> Sound {

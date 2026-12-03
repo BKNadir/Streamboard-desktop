@@ -125,16 +125,22 @@ h3.big {
 .cards > .panel {
   flex: none;
 }
-/* cartes empilées en colonnes, sans trou entre elles */
+/* 2 colonnes, cartes collées les unes aux autres */
 .cards {
-  columns: 340px;
-  column-gap: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
 }
-.cards > .panel {
-  break-inside: avoid;
-  margin-bottom: 16px;
-  width: 100%;
-  box-sizing: border-box;
+.cards > .col {
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.cards .panel {
+  flex: none;
 }
 .card {
   text-align: left;

@@ -22,6 +22,8 @@ const root = document.getElementById("bar-root")!;
 const VISIBLE = 5;
 let lastSel: number | null = null;
 let lastGroup: string | null = null;
+/** Position choisie pendant le placement, enregistrée seulement avec « Enregistrer ». */
+let pending: { x: number; y: number } | null = null;
 
 async function syncLanguage(): Promise<void> {
   const cfg = await ready<Config>("get_config");
@@ -103,15 +105,38 @@ function render(p: BarPayload): void {
   }
   layers.push(wrap);
   if (moveMode) {
+    const floating = bar.position === "floating";
+    pending = null;
+    const cancel = () => invoke("bar_move_mode", { on: false });
     layers.push(
       h(
         "div",
-        { class: "move-help" },
-        h("span", {}, bar.position === "floating" ? t("bar.moveHelp") : t("bar.moveDocked")),
-        h("button", { type: "button", onclick: () => invoke("bar_move_mode", { on: false }) }, t("bar.done")),
+        { class: "move-help", onpointerdown: (e: Event) => e.stopPropagation() },
+        h("span", {}, floating ? t("bar.moveHelp") : t("bar.moveDocked")),
+        floating
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "primary",
+                onclick: async () => {
+                  if (pending) await invoke("bar_set_position", pending);
+                  cancel();
+                },
+              },
+              t("bar.save"),
+            )
+          : null,
+        h("button", { type: "button", onclick: cancel }, floating ? t("common.cancel") : t("bar.close")),
       ),
     );
-    if (bar.position === "floating") enableDrag(wrap);
+    if (floating) enableDrag(wrap);
+    // un clic en dehors de la barre annule
+    root.onpointerdown = (e) => {
+      if (e.target === root) cancel();
+    };
+  } else {
+    root.onpointerdown = null;
   }
   root.replaceChildren(...layers);
 }
@@ -120,6 +145,7 @@ function render(p: BarPayload): void {
 function enableDrag(wrap: HTMLElement): void {
   wrap.classList.add("draggable");
   wrap.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
     wrap.setPointerCapture(e.pointerId);
     const startX = e.clientX;
     const startY = e.clientY;
@@ -132,9 +158,7 @@ function enableDrag(wrap: HTMLElement): void {
     const up = () => {
       wrap.removeEventListener("pointermove", move);
       wrap.removeEventListener("pointerup", up);
-      const x = wrap.offsetLeft / window.innerWidth;
-      const y = wrap.offsetTop / window.innerHeight;
-      invoke("bar_set_position", { x, y });
+      pending = { x: wrap.offsetLeft / window.innerWidth, y: wrap.offsetTop / window.innerHeight };
     };
     wrap.addEventListener("pointermove", move);
     wrap.addEventListener("pointerup", up);

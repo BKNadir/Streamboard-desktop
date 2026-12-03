@@ -11,7 +11,7 @@ use config::{Config, Sound, SoundSource};
 use engine::{BarView, Engine, Host, Msg};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -24,7 +24,7 @@ pub struct AppState {
     engine: Sender<Msg>,
     audio: Audio,
     bar: Arc<Mutex<BarView>>,
-    move_mode: Arc<AtomicBool>,
+    block: Arc<input::BlockState>,
 }
 
 /// Pont entre le moteur et l'application.
@@ -33,7 +33,7 @@ struct AppHost {
     cfg: Arc<RwLock<Config>>,
     audio: Audio,
     bar: Arc<Mutex<BarView>>,
-    move_mode: Arc<AtomicBool>,
+    block: Arc<input::BlockState>,
 }
 
 fn sound_path(cfg: &Config, s: &Sound) -> (PathBuf, Option<String>) {
@@ -66,7 +66,7 @@ impl Host for AppHost {
             *b = view.clone();
         }
         let cfg = self.cfg.read().unwrap().clone();
-        overlay::update(&self.app, &cfg, view, self.move_mode.load(Ordering::Relaxed));
+        overlay::update(&self.app, &cfg, view, self.block.move_mode.load(Ordering::Relaxed));
     }
     fn capture(&self, spec: config::InputSpec) {
         log::info!("capture -> {spec:?}");
@@ -80,6 +80,9 @@ impl Host for AppHost {
     }
     fn stop_all(&self) {
         self.audio.send(AudioCmd::StopAll);
+    }
+    fn end_move_mode(&self) {
+        set_move_mode(&self.app, &self.cfg, &self.bar, &self.block, false);
     }
 }
 
@@ -205,7 +208,7 @@ fn get_bar_state(state: State<AppState>) -> overlay::BarPayload {
     overlay::BarPayload {
         view: state.bar.lock().unwrap().clone(),
         bar: state.cfg.read().unwrap().settings.bar.clone(),
-        move_mode: state.move_mode.load(Ordering::Relaxed),
+        move_mode: state.block.move_mode.load(Ordering::Relaxed),
     }
 }
 
@@ -219,11 +222,9 @@ fn bar_close(state: State<AppState>) {
     let _ = state.engine.send(Msg::BarClose);
 }
 
-/// Mode « placer la barre » : affiche la barre, déplaçable à la souris.
-#[tauri::command]
-fn bar_move_mode(app: AppHandle, state: State<AppState>, on: bool) {
-    state.move_mode.store(on, Ordering::Relaxed);
-    let cfg = state.cfg.read().unwrap().clone();
+fn set_move_mode(app: &AppHandle, cfg: &RwLock<Config>, bar: &Mutex<BarView>, block: &input::BlockState, on: bool) {
+    block.move_mode.store(on, Ordering::Relaxed);
+    let cfg = cfg.read().unwrap().clone();
     let view = if on {
         BarView {
             open: true,
@@ -237,10 +238,17 @@ fn bar_move_mode(app: AppHandle, state: State<AppState>, on: bool) {
             ..BarView::default()
         }
     } else {
-        state.bar.lock().unwrap().clone()
+        bar.lock().unwrap().clone()
     };
-    overlay::update(&app, &cfg, &view, on);
+    overlay::update(app, &cfg, &view, on);
     let _ = app.emit_to("main", "move-mode", on);
+}
+
+/// Mode « placer la barre » : affiche la barre, déplaçable à la souris.
+/// Échap, « Annuler » ou un clic hors de la barre en sortent sans enregistrer.
+#[tauri::command]
+fn bar_move_mode(app: AppHandle, state: State<AppState>, on: bool) {
+    set_move_mode(&app, &state.cfg, &state.bar, &state.block, on);
 }
 
 /// Nouvelle position de la barre flottante (centre, en fraction de l'écran).
@@ -311,7 +319,7 @@ pub fn run() {
                     let _ = h2.emit_to("main", "playing", keys);
                 }),
             );
-            let move_mode = Arc::new(AtomicBool::new(false));
+            let block = Arc::new(input::BlockState::default());
             let bar = Arc::new(Mutex::new(BarView::default()));
 
             // L'état doit exister avant que les fenêtres appellent les commandes.
@@ -322,12 +330,11 @@ pub fn run() {
                 engine: tx.clone(),
                 audio: audio.clone(),
                 bar: bar.clone(),
-                move_mode: move_mode.clone(),
+                block: block.clone(),
             });
 
             // moteur + hooks
-            let block = Arc::new(input::BlockState::default());
-            let host = AppHost { app: handle.clone(), cfg: shared.clone(), audio: audio.clone(), bar: bar.clone(), move_mode };
+            let host = AppHost { app: handle.clone(), cfg: shared.clone(), audio: audio.clone(), bar: bar.clone(), block: block.clone() };
             let (block2, cfg2) = (block.clone(), cfg.clone());
             std::thread::Builder::new()
                 .name("streamboard-engine".into())

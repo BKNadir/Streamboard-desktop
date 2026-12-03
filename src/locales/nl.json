@@ -148,7 +148,9 @@
   "settings.dimScreen": "Scherm dimmen terwijl de balk open is",
   "settings.dimOpacity": "Dimmen",
   "settings.textScale": "Tekstgrootte van de balk",
-  "bar.moveHelp": "Sleep de balk naar de gewenste plek en klik op Klaar.",
+  "bar.moveHelp": "Sleep de balk naar de gewenste plek en klik op Opslaan. Esc of ernaast klikken annuleert.",
   "bar.moveDocked": "Voorbeeld van de vastgezette balk.",
-  "bar.done": "Klaar"
+  "bar.done": "Klaar",
+  "bar.save": "Opslaan",
+  "bar.close": "Sluiten"
 }

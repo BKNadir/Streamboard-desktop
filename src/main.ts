@@ -882,6 +882,16 @@ function rangeField(label: string, value: number, set: (v: number) => void, min 
   );
 }
 
+/** Cartes en 2 colonnes, dans l'ordre d'origine (1 | 2, 3 | 4, 5…), sans trou vertical. */
+function cardsGrid(cards: HTMLElement[]): HTMLElement {
+  return h(
+    "div",
+    { class: "cards" },
+    h("div", { class: "col" }, cards.filter((_, i) => i % 2 === 0)),
+    h("div", { class: "col" }, cards.filter((_, i) => i % 2 === 1)),
+  );
+}
+
 function settingsPage(): HTMLElement {
   const s = cfg.settings;
   const a = s.audio;
@@ -890,9 +900,7 @@ function settingsPage(): HTMLElement {
     "div",
     { class: "stack" },
     h("h2", {}, t("tab.settings")),
-    h(
-      "div",
-      { class: "cards" },
+    cardsGrid([
       h(
         "section",
         { class: "panel" },
@@ -941,7 +949,7 @@ function settingsPage(): HTMLElement {
         h(
           "button",
           { class: `btn ${moveMode ? "primary" : "outline"}`, type: "button", onclick: () => invoke("bar_move_mode", { on: !moveMode }) },
-          moveMode ? t("bar.done") : s.bar.position === "floating" ? t("settings.placeBar") : t("settings.previewBar"),
+          moveMode ? t("common.cancel") : s.bar.position === "floating" ? t("settings.placeBar") : t("settings.previewBar"),
         ),
         check(t("settings.dimScreen"), s.bar.dimScreen, (v) => (s.bar.dimScreen = v)),
         s.bar.dimScreen ? rangeField(t("settings.dimOpacity"), s.bar.dimOpacity, (v) => (s.bar.dimOpacity = v), 0.1, 0.9) : null,
@@ -1053,8 +1061,8 @@ function settingsPage(): HTMLElement {
             t("settings.import"),
           ),
         ),
-      ),
-    ),
+      )
+    ]),
   );
 }
 
