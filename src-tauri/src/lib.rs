@@ -146,6 +146,24 @@ fn stop_all(state: State<AppState>) {
     let _ = state.engine.send(Msg::StopAll);
 }
 
+/// Touche / bouton / molette vu par la fenêtre StreamBoard (secours des hooks).
+#[tauri::command]
+fn local_input(state: State<AppState>, kind: String, key: Option<u32>, button: Option<config::MouseButton>, up: Option<bool>, mods: config::Mods) {
+    use input::{MainInput, RawEvent, RawKind};
+    let main = match (key, button) {
+        (Some(vk), _) => Some(MainInput::Key(vk)),
+        (None, Some(b)) => Some(MainInput::Mouse(b)),
+        _ => None,
+    };
+    let kind = match (kind.as_str(), main) {
+        ("down", Some(m)) => RawKind::Down(m),
+        ("up", Some(m)) => RawKind::Up(m),
+        ("wheel", _) => RawKind::Wheel { up: up.unwrap_or(false) },
+        _ => return,
+    };
+    let _ = state.engine.send(Msg::LocalInput(RawEvent { kind, mods, at: std::time::Instant::now() }));
+}
+
 #[tauri::command]
 fn start_capture(state: State<AppState>) {
     log::info!("capture demandée");
@@ -359,6 +377,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|win, ev| {
+            if let WindowEvent::Focused(f) = ev {
+                log::debug!("fenêtre « {} » {}", win.label(), if *f { "au premier plan" } else { "en arrière-plan" });
+            }
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 if win.label() == "main" {
                     let to_tray = win.app_handle().state::<AppState>().cfg.read().unwrap().settings.close_to_tray;
@@ -391,7 +412,8 @@ pub fn run() {
             bar_close,
             bar_move_mode,
             bar_set_position,
-            stop_sound
+            stop_sound,
+            local_input
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de StreamBoard");

@@ -200,6 +200,29 @@ window.addEventListener(
   { capture: true, passive: false },
 );
 
+// Secours : quand la fenêtre StreamBoard a le focus, on transmet aussi les
+// entrées au moteur (il ignore celles que les hooks ont déjà reçues).
+function forward(kind: "down" | "up" | "wheel", extra: Record<string, unknown>, e: KeyboardEvent | MouseEvent | WheelEvent): void {
+  if (capture) return;
+  invoke("local_input", { kind, mods: modsOf(e), ...extra }).catch(() => {});
+}
+const MOUSE: Record<number, string> = { 1: "middle", 2: "right", 3: "x1", 4: "x2" };
+window.addEventListener("keydown", (e) => {
+  if (![16, 17, 18, 91, 92].includes(e.keyCode)) forward("down", { key: e.keyCode }, e);
+});
+window.addEventListener("keyup", (e) => {
+  if (![16, 17, 18, 91, 92].includes(e.keyCode)) forward("up", { key: e.keyCode }, e);
+});
+window.addEventListener("mousedown", (e) => {
+  if (MOUSE[e.button]) forward("down", { button: MOUSE[e.button] }, e);
+});
+window.addEventListener("mouseup", (e) => {
+  if (MOUSE[e.button]) forward("up", { button: MOUSE[e.button] }, e);
+});
+window.addEventListener("wheel", (e) => {
+  if (e.deltaY !== 0) forward("wheel", { up: e.deltaY < 0 }, e);
+});
+
 // les boutons latéraux de la souris ne doivent pas faire « page précédente »
 window.addEventListener("mouseup", (e) => {
   if (e.button === 3 || e.button === 4) e.preventDefault();

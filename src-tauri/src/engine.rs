@@ -13,7 +13,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub enum Msg {
+    /// Événement des hooks globaux.
     Input(RawEvent),
+    /// Même événement vu par la fenêtre StreamBoard quand elle a le focus
+    /// (secours si les hooks ne le reçoivent pas) : dédoublonné.
+    LocalInput(RawEvent),
     Config(Box<Config>),
     StartCapture,
     CancelCapture,
@@ -175,6 +179,8 @@ pub struct Engine<H: Host> {
     /// Son sélectionné par groupe ("" = tous).
     selected: HashMap<String, String>,
     last_tirage: HashMap<String, String>,
+    /// Derniers événements reçus (type, instant, venant des hooks ?) pour dédoublonner.
+    recent: std::collections::VecDeque<(RawKind, Instant, bool)>,
 }
 
 impl<H: Host> Engine<H> {
@@ -189,6 +195,7 @@ impl<H: Host> Engine<H> {
             bar: Bar::default(),
             selected: HashMap::new(),
             last_tirage: HashMap::new(),
+            recent: std::collections::VecDeque::new(),
         };
         e.set_config(cfg);
         e
@@ -263,7 +270,17 @@ impl<H: Host> Engine<H> {
 
     pub fn handle(&mut self, msg: Msg, now: Instant) {
         match msg {
-            Msg::Input(ev) => self.input(ev),
+            Msg::Input(ev) => {
+                if self.first_seen(ev, true) {
+                    self.input(ev)
+                }
+            }
+            Msg::LocalInput(ev) => {
+                if self.first_seen(ev, false) {
+                    log::debug!("entrée reçue par la fenêtre (pas par les hooks)");
+                    self.input(ev)
+                }
+            }
             Msg::Config(c) => self.set_config(*c),
             Msg::StartCapture => self.block.capture.store(true, Ordering::Relaxed),
             Msg::CancelCapture => self.block.capture.store(false, Ordering::Relaxed),
@@ -280,6 +297,21 @@ impl<H: Host> Engine<H> {
             Msg::StopAll => self.host.stop_all(),
         }
         let _ = now;
+    }
+
+    /// Vrai si l'événement n'a pas déjà été reçu par l'autre voie (hooks / fenêtre).
+    fn first_seen(&mut self, ev: RawEvent, from_hook: bool) -> bool {
+        const WINDOW: Duration = Duration::from_millis(150);
+        let now = Instant::now();
+        while self.recent.front().is_some_and(|(_, t, _)| now.duration_since(*t) > WINDOW) {
+            self.recent.pop_front();
+        }
+        if let Some(pos) = self.recent.iter().position(|(k, _, h)| *k == ev.kind && *h != from_hook) {
+            self.recent.remove(pos);
+            return false;
+        }
+        self.recent.push_back((ev.kind, now, from_hook));
+        true
     }
 
     fn input(&mut self, ev: RawEvent) {
@@ -655,6 +687,39 @@ mod tests {
         assert_eq!(host.0.borrow().played.len(), 1);
         e.tick(t2 + ms(60) + Duration::from_millis(e.cfg.settings.multi_click_ms));
         assert_eq!(host.0.borrow().played, vec!["s9", "s1"]);
+    }
+
+    #[test]
+    fn held_key_with_autorepeat_long_press_does_not_also_click() {
+        let (mut e, host, _b) = setup();
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        e.handle(ev(RawKind::Down(X2), t), t);
+        e.tick(t + ms(400));
+        assert!(e.bar.view.open);
+        for k in 1..30u64 {
+            e.handle(ev(RawKind::Down(X2), t + ms(400 + k * 50)), t);
+            e.tick(t + ms(400 + k * 50));
+        }
+        e.handle(ev(RawKind::Up(X2), t + ms(2000)), t);
+        e.tick(t + ms(3000));
+        assert!(host.0.borrow().played.is_empty(), "joué : {:?}", host.0.borrow().played);
+    }
+
+    #[test]
+    fn same_event_from_hook_and_window_counts_once() {
+        let (mut e, host, _b) = setup();
+        let t = Instant::now();
+        let m = |kind| RawEvent { kind, mods: Mods::default(), at: t };
+        e.handle(Msg::Input(m(RawKind::Down(X2))), t);
+        e.handle(Msg::LocalInput(m(RawKind::Down(X2))), t);
+        e.handle(Msg::LocalInput(m(RawKind::Up(X2))), t);
+        e.handle(Msg::Input(m(RawKind::Up(X2))), t);
+        assert_eq!(host.0.borrow().played, vec!["s1"]);
+        // seulement la fenêtre (les hooks n'ont rien reçu) : ça marche aussi
+        e.handle(Msg::LocalInput(m(RawKind::Down(X2))), t);
+        e.handle(Msg::LocalInput(m(RawKind::Up(X2))), t);
+        assert_eq!(host.0.borrow().played, vec!["s1", "s1"]);
     }
 
     #[test]
