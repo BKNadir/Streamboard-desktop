@@ -1,4 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
+
+/** Appelle une commande en réessayant tant que le backend démarre. */
+async function ready<T>(cmd: string): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await invoke<T>(cmd);
+    } catch (e) {
+      if (i >= 50) throw e;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
@@ -924,7 +936,7 @@ async function refreshCache(): Promise<void> {
 // ---------- démarrage ----------
 
 async function boot(): Promise<void> {
-  cfg = await invoke<Config>("get_config");
+  cfg = await ready<Config>("get_config");
   setLanguage(cfg.settings.language);
   render();
   devices = await invoke("list_audio_devices");

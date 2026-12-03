@@ -259,8 +259,18 @@ pub fn run() {
             let audio = Audio::start(cfg.settings.audio.clone());
             let bar = Arc::new(Mutex::new(BarView::default()));
 
-            // moteur + hooks
+            // L'état doit exister avant que les fenêtres appellent les commandes.
             let (tx, rx) = channel::<Msg>();
+            app.manage(AppState {
+                cfg: shared.clone(),
+                cfg_path,
+                engine: tx.clone(),
+                audio: audio.clone(),
+                bar: bar.clone(),
+                drag_origin: Mutex::new(None),
+            });
+
+            // moteur + hooks
             let block = Arc::new(input::BlockState::default());
             let host = AppHost { app: handle.clone(), cfg: shared.clone(), audio: audio.clone(), bar: bar.clone() };
             let (block2, cfg2) = (block.clone(), cfg.clone());
@@ -309,8 +319,6 @@ pub fn run() {
             if !hidden {
                 show_main(&handle);
             }
-
-            app.manage(AppState { cfg: shared, cfg_path, engine: tx, audio, bar, drag_origin: Mutex::new(None) });
             Ok(())
         })
         .on_window_event(|win, ev| {

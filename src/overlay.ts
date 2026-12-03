@@ -1,4 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
+
+/** Appelle une commande en réessayant tant que le backend démarre. */
+async function ready<T>(cmd: string): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await invoke<T>(cmd);
+    } catch (e) {
+      if (i >= 50) throw e;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
 import { listen } from "@tauri-apps/api/event";
 import "./overlay.css";
 import { h } from "./dom";
@@ -9,7 +21,7 @@ const root = document.getElementById("bar-root")!;
 const VISIBLE = 7;
 
 async function syncLanguage(): Promise<void> {
-  const cfg = await invoke<Config>("get_config");
+  const cfg = await ready<Config>("get_config");
   setLanguage(cfg.settings.language);
 }
 
