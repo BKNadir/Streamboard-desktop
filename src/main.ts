@@ -6,7 +6,7 @@ import "./styles.css";
 import { h, option } from "./dom";
 import { LANGUAGES, setLanguage, t } from "./i18n";
 import { inputLabel, sameInput } from "./keys";
-import type { Action, Config, Gesture, InputSpec, PlayMode, Sound, Tirage, Trigger } from "./types";
+import type { Action, Config, DeviceChoice, Gesture, InputSpec, PlayMode, Sound, Tirage, Trigger } from "./types";
 import { newId } from "./types";
 
 type Tab = "shortcuts" | "sounds" | "tirages" | "recording" | "settings";
@@ -27,7 +27,7 @@ let tab: Tab = "shortcuts";
 let selTrigger: string | null = null;
 let selTirage: string | null = null;
 let capture: Capture | null = null;
-let devices: { outputs: string[]; inputs: string[] } = { outputs: [], inputs: [] };
+let devices: { outputs: string[]; inputs: string[]; defaultOutput?: string | null; defaultInput?: string | null } = { outputs: [], inputs: [] };
 let cacheInfo: CacheInfo | null = null;
 let notice: { text: string; error: boolean } | null = null;
 let saveTimer: number | undefined;
@@ -719,15 +719,28 @@ function check(label: string, value: boolean, set: (v: boolean) => void): HTMLEl
   return h("label", { class: "check" }, h("input", { type: "checkbox", checked: value, onchange: (e: Event) => (set((e.target as HTMLInputElement).checked), persist()) }), label);
 }
 
-function deviceSelect(label: string, value: string | null | undefined, list: string[], emptyLabel: string, set: (v: string | null) => void): HTMLElement {
+function choiceValue(c: DeviceChoice): string {
+  return c.use === "device" ? `device:${c.name}` : c.use;
+}
+
+function deviceSelect(label: string, value: DeviceChoice, list: string[], systemDefault: string | null | undefined, set: (v: DeviceChoice) => void): HTMLElement {
+  const current = choiceValue(value);
+  const missing = value.use === "device" && !list.includes(value.name);
   return field(
     label,
     h(
       "select",
-      { onchange: (e: Event) => (set((e.target as HTMLSelectElement).value || null), persist()) },
-      option("", emptyLabel, !value),
-      list.map((d) => option(d, d, d === value)),
-      value && !list.includes(value) ? option(value, `${value} (${t("settings.missing")})`, true) : null,
+      {
+        onchange: (e: Event) => {
+          const v = (e.target as HTMLSelectElement).value;
+          set(v === "default" ? { use: "default" } : v === "off" ? { use: "off" } : { use: "device", name: v.slice("device:".length) });
+          persist();
+        },
+      },
+      option("default", systemDefault ? t("settings.systemDefaultNamed", { name: systemDefault }) : t("settings.systemDefault"), current === "default"),
+      option("off", t("settings.notUsed"), current === "off"),
+      h("optgroup", { label: t("settings.devices") }, list.map((d) => option(`device:${d}`, d, current === `device:${d}`))),
+      missing && value.use === "device" ? option(current, `${value.name} (${t("settings.missing")})`, true) : null,
     ),
   );
 }
@@ -771,10 +784,12 @@ function settingsPage(): HTMLElement {
         "section",
         { class: "panel" },
         h("h3", {}, t("settings.audio")),
-        deviceSelect(t("settings.input"), a.input, devices.inputs, t("settings.none"), (v) => (a.input = v)),
-        deviceSelect(t("settings.output"), a.output, devices.outputs, t("settings.defaultDevice"), (v) => (a.output = v)),
-        deviceSelect(t("settings.monitor"), a.monitor, devices.outputs, t("settings.disabled"), (v) => (a.monitor = v)),
-        deviceSelect(t("settings.capture"), a.capture, devices.inputs, t("settings.none"), (v) => (a.capture = v)),
+        deviceSelect(t("settings.input"), a.input, devices.inputs, devices.defaultInput, (v) => (a.input = v)),
+        deviceSelect(t("settings.output"), a.output, devices.outputs, devices.defaultOutput, (v) => (a.output = v)),
+        deviceSelect(t("settings.monitor"), a.monitor, devices.outputs, devices.defaultOutput, (v) => (a.monitor = v)),
+        a.output.use === "off" && a.monitor.use === "off" ? h("p", { class: "warn small" }, t("settings.noOutputWarn")) : null,
+        sameOutput(a.output, a.monitor) ? h("p", { class: "muted small" }, t("settings.sameOutputNote")) : null,
+        deviceSelect(t("settings.capture"), a.capture, devices.inputs, devices.defaultInput, (v) => (a.capture = v)),
         h("p", { class: "muted small" }, t("settings.micNote")),
         rangeField(t("settings.volumeSounds"), a.volumeSounds, (v) => (a.volumeSounds = v)),
         rangeField(t("settings.volumeMonitor"), a.volumeMonitor, (v) => (a.volumeMonitor = v)),
@@ -893,6 +908,12 @@ function settingsPage(): HTMLElement {
       ),
     ),
   );
+}
+
+function sameOutput(a: DeviceChoice, b: DeviceChoice): boolean {
+  const name = (c: DeviceChoice) => (c.use === "device" ? c.name : c.use === "default" ? devices.defaultOutput ?? "default" : null);
+  const x = name(a);
+  return x !== null && x === name(b);
 }
 
 async function refreshCache(): Promise<void> {

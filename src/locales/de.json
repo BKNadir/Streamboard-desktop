@@ -99,9 +99,6 @@
   "settings.monitor": "Mithör-Ausgang (um dich zu hören)",
   "settings.capture": "Aufnahmegerät (Tab Aufnahme)",
   "settings.micNote": "Mikro-+-Sound-Mix und Aufnahme kommen im nächsten Schritt. Um Sounds an Discord zu senden, wähle einen virtuellen Ausgang (z. B. VB-Cable).",
-  "settings.none": "Keins",
-  "settings.disabled": "Deaktiviert",
-  "settings.defaultDevice": "Standardgerät",
   "settings.missing": "nicht gefunden",
   "settings.volumeSounds": "Sound-Lautstärke",
   "settings.volumeMonitor": "Mithör-Lautstärke",
@@ -135,5 +132,11 @@
   "bar.empty": "Keine Sounds in dieser Gruppe",
   "bar.move": "Leiste verschieben",
   "unit.kb": "{n} KB",
-  "unit.mb": "{n} MB"
+  "unit.mb": "{n} MB",
+  "settings.systemDefault": "Nicht festgelegt (Windows-Standardgerät)",
+  "settings.systemDefaultNamed": "Nicht festgelegt (Windows-Standard: {name})",
+  "settings.notUsed": "Nicht verwenden",
+  "settings.devices": "Geräte",
+  "settings.noOutputWarn": "Kein Ausgang aktiv: Die Sounds sind nirgends zu hören.",
+  "settings.sameOutputNote": "Mithören und Hauptausgang sind dasselbe Gerät: Der Sound wird dort nur einmal abgespielt."
 }

@@ -99,9 +99,6 @@
   "settings.monitor": "Monitor output (to hear yourself)",
   "settings.capture": "Capture device (Recording tab)",
   "settings.micNote": "Mic + sounds mixing and recording are coming in the next step. To send sounds to Discord, pick a virtual output (e.g. VB-Cable).",
-  "settings.none": "None",
-  "settings.disabled": "Disabled",
-  "settings.defaultDevice": "Default device",
   "settings.missing": "not found",
   "settings.volumeSounds": "Sounds volume",
   "settings.volumeMonitor": "Monitor volume",
@@ -135,5 +132,11 @@
   "bar.empty": "No sound in this group",
   "bar.move": "Move the bar",
   "unit.kb": "{n} KB",
-  "unit.mb": "{n} MB"
+  "unit.mb": "{n} MB",
+  "settings.systemDefault": "Not set (Windows default device)",
+  "settings.systemDefaultNamed": "Not set (Windows default: {name})",
+  "settings.notUsed": "Don't use",
+  "settings.devices": "Devices",
+  "settings.noOutputWarn": "No output is used: sounds won't be heard anywhere.",
+  "settings.sameOutputNote": "Monitor and main output are the same device: sounds play there only once."
 }

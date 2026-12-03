@@ -5,6 +5,9 @@ export type PlayMode = "restart" | "overlap" | "stopIfPlaying" | "loop";
 export type MouseButton = "left" | "right" | "middle" | "x1" | "x2";
 export type Gesture = "single" | "double" | "triple" | "long";
 
+/** « Non défini » (défaut de Windows), « Ne pas utiliser », ou un périphérique précis. */
+export type DeviceChoice = { use: "default" } | { use: "off" } | { use: "device"; name: string };
+
 export interface Mods {
   ctrl: boolean;
   alt: boolean;
@@ -68,10 +71,10 @@ export interface Settings {
   multiClickMs: number;
   bar: { position: BarPosition; floatX?: number | null; floatY?: number | null; autoCloseMs: number };
   audio: {
-    output?: string | null;
-    monitor?: string | null;
-    input?: string | null;
-    capture?: string | null;
+    output: DeviceChoice;
+    monitor: DeviceChoice;
+    input: DeviceChoice;
+    capture: DeviceChoice;
     volumeSounds: number;
     volumeMonitor: number;
     volumeMic: number;

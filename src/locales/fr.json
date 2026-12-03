@@ -99,9 +99,6 @@
   "settings.monitor": "Sortie d'écoute (pour t'entendre)",
   "settings.capture": "Périphérique de capture (onglet Enregistrement)",
   "settings.micNote": "Le mélange micro + sons et l'enregistrement arrivent dans la prochaine étape. Pour envoyer les sons dans Discord, choisis une sortie virtuelle (ex. VB-Cable).",
-  "settings.none": "Aucun",
-  "settings.disabled": "Désactivée",
-  "settings.defaultDevice": "Périphérique par défaut",
   "settings.missing": "introuvable",
   "settings.volumeSounds": "Volume des sons",
   "settings.volumeMonitor": "Volume d'écoute",
@@ -135,5 +132,11 @@
   "bar.empty": "Aucun son dans ce groupe",
   "bar.move": "Déplacer la barre",
   "unit.kb": "{n} Ko",
-  "unit.mb": "{n} Mo"
+  "unit.mb": "{n} Mo",
+  "settings.systemDefault": "Non défini (périphérique par défaut de Windows)",
+  "settings.systemDefaultNamed": "Non défini (défaut de Windows : {name})",
+  "settings.notUsed": "Ne pas utiliser",
+  "settings.devices": "Périphériques",
+  "settings.noOutputWarn": "Aucune sortie n'est utilisée : les sons ne seront entendus nulle part.",
+  "settings.sameOutputNote": "Écoute et sortie principale sont le même périphérique : le son n'y sera joué qu'une fois."
 }

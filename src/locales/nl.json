@@ -99,9 +99,6 @@
   "settings.monitor": "Meeluisteruitvoer (om jezelf te horen)",
   "settings.capture": "Opnameapparaat (tabblad Opname)",
   "settings.micNote": "Microfoon + geluiden mixen en opnemen komen in de volgende stap. Kies een virtuele uitvoer (bv. VB-Cable) om geluiden naar Discord te sturen.",
-  "settings.none": "Geen",
-  "settings.disabled": "Uitgeschakeld",
-  "settings.defaultDevice": "Standaardapparaat",
   "settings.missing": "niet gevonden",
   "settings.volumeSounds": "Volume geluiden",
   "settings.volumeMonitor": "Meeluistervolume",
@@ -135,5 +132,11 @@
   "bar.empty": "Geen geluiden in deze groep",
   "bar.move": "Balk verplaatsen",
   "unit.kb": "{n} KB",
-  "unit.mb": "{n} MB"
+  "unit.mb": "{n} MB",
+  "settings.systemDefault": "Niet ingesteld (standaardapparaat van Windows)",
+  "settings.systemDefaultNamed": "Niet ingesteld (Windows-standaard: {name})",
+  "settings.notUsed": "Niet gebruiken",
+  "settings.devices": "Apparaten",
+  "settings.noOutputWarn": "Er wordt geen uitvoer gebruikt: de geluiden zijn nergens te horen.",
+  "settings.sameOutputNote": "Meeluisteren en hoofduitvoer zijn hetzelfde apparaat: het geluid speelt daar maar één keer."
 }

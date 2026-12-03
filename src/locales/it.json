@@ -99,9 +99,6 @@
   "settings.monitor": "Uscita di ascolto (per sentirti)",
   "settings.capture": "Dispositivo di acquisizione (scheda Registrazione)",
   "settings.micNote": "Il mix microfono + suoni e la registrazione arriveranno nella prossima fase. Per mandare i suoni su Discord, scegli un'uscita virtuale (es. VB-Cable).",
-  "settings.none": "Nessuno",
-  "settings.disabled": "Disattivata",
-  "settings.defaultDevice": "Dispositivo predefinito",
   "settings.missing": "non trovato",
   "settings.volumeSounds": "Volume dei suoni",
   "settings.volumeMonitor": "Volume di ascolto",
@@ -135,5 +132,11 @@
   "bar.empty": "Nessun suono in questo gruppo",
   "bar.move": "Sposta la barra",
   "unit.kb": "{n} KB",
-  "unit.mb": "{n} MB"
+  "unit.mb": "{n} MB",
+  "settings.systemDefault": "Non definito (dispositivo predefinito di Windows)",
+  "settings.systemDefaultNamed": "Non definito (predefinito di Windows: {name})",
+  "settings.notUsed": "Non usare",
+  "settings.devices": "Dispositivi",
+  "settings.noOutputWarn": "Nessuna uscita in uso: i suoni non si sentiranno da nessuna parte.",
+  "settings.sameOutputNote": "Ascolto e uscita principale sono lo stesso dispositivo: il suono viene riprodotto una sola volta."
 }

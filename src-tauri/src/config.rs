@@ -91,17 +91,30 @@ impl Default for BarSettings {
     }
 }
 
+/// Choix d'un périphérique audio.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(tag = "use", content = "name", rename_all = "camelCase")]
+pub enum DeviceChoice {
+    /// Non défini : on suit le périphérique par défaut de Windows.
+    #[default]
+    Default,
+    /// Ne pas utiliser.
+    Off,
+    /// Un périphérique précis, par son nom.
+    Device(String),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AudioSettings {
-    /// Nom du périphérique de sortie principal ; `None` = périphérique par défaut.
-    pub output: Option<String>,
-    /// Sortie d'écoute (casque) ; `None` = désactivée.
-    pub monitor: Option<String>,
-    /// Micro à mélanger avec les sons (phase 2).
-    pub input: Option<String>,
-    /// Périphérique de capture pour l'onglet Enregistrement (phase 2).
-    pub capture: Option<String>,
+    /// Sortie principale (vers Discord / le jeu).
+    pub output: DeviceChoice,
+    /// Sortie d'écoute (casque).
+    pub monitor: DeviceChoice,
+    /// Micro à mélanger avec les sons (étape 2).
+    pub input: DeviceChoice,
+    /// Périphérique de capture pour l'onglet Enregistrement (étape 2).
+    pub capture: DeviceChoice,
     pub volume_sounds: f32,
     pub volume_monitor: f32,
     pub volume_mic: f32,
@@ -110,10 +123,10 @@ pub struct AudioSettings {
 impl Default for AudioSettings {
     fn default() -> Self {
         Self {
-            output: None,
-            monitor: None,
-            input: None,
-            capture: None,
+            output: DeviceChoice::Default,
+            monitor: DeviceChoice::Off,
+            input: DeviceChoice::Off,
+            capture: DeviceChoice::Default,
             volume_sounds: 0.8,
             volume_monitor: 0.5,
             volume_mic: 1.0,
@@ -323,8 +336,11 @@ mod tests {
             ],
             wheel: None,
         });
+        c.settings.audio.monitor = DeviceChoice::Device("Casque".into());
         let text = serde_json::to_string(&c).unwrap();
         assert!(text.contains("\"type\":\"openBar\""));
+        assert!(text.contains("\"monitor\":{\"use\":\"device\",\"name\":\"Casque\"}"));
+        assert!(text.contains("\"output\":{\"use\":\"default\"}"));
         let back: Config = serde_json::from_str(&text).unwrap();
         assert_eq!(c, back);
     }
