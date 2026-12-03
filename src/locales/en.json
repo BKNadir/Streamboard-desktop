@@ -130,7 +130,6 @@
   "bar.noMatch": "no sound",
   "bar.escCancel": "Esc cancel",
   "bar.empty": "No sound in this group",
-  "bar.move": "Move the bar",
   "unit.kb": "{n} KB",
   "unit.mb": "{n} MB",
   "settings.systemDefault": "Not set (Windows default device)",
@@ -142,5 +141,14 @@
   "action.barNext": "Bar: next sound",
   "action.barPrev": "Bar: previous sound",
   "action.barNext.short": "bar “{group}” → next",
-  "action.barPrev.short": "bar “{group}” → previous"
+  "action.barPrev.short": "bar “{group}” → previous",
+  "common.stop": "Stop",
+  "settings.placeBar": "Position the bar…",
+  "settings.previewBar": "Preview the bar",
+  "settings.dimScreen": "Dim the screen while the bar is open",
+  "settings.dimOpacity": "Dimming",
+  "settings.textScale": "Bar text size",
+  "bar.moveHelp": "Drag the bar where you want, then click Done.",
+  "bar.moveDocked": "Preview of the docked bar.",
+  "bar.done": "Done"
 }

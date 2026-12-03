@@ -1,21 +1,22 @@
-//! Fenêtre de la barre de sélection : placement (flottante, collée en haut,
-//! collée en bas) et affichage sans voler le focus du jeu.
+//! Fenêtre de la barre de sélection.
+//!
+//! La fenêtre couvre tout l'écran, transparente et « traversable » par la
+//! souris : les clics passent au jeu. La barre (et l'assombrissement optionnel
+//! de l'écran) sont dessinés dans la page. La fenêtre ne change jamais de
+//! taille pendant l'utilisation, ce qui rend l'ouverture fiable.
 
-use crate::config::{BarPosition, Config};
+use crate::config::{BarSettings, Config};
 use crate::engine::BarView;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
-
-/// Hauteurs en pixels logiques ; doivent correspondre à overlay.css.
-const BAR_H: f64 = 64.0;
-const SEARCH_H: f64 = 58.0;
-const FLOAT_W: f64 = 1000.0;
+use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct BarPayload {
     pub view: BarView,
-    pub position: BarPosition,
+    pub bar: BarSettings,
+    /// Mode « placer la barre » : la barre est déplaçable à la souris.
+    pub move_mode: bool,
 }
 
 pub fn window(app: &AppHandle) -> Option<WebviewWindow> {
@@ -27,50 +28,35 @@ pub fn setup(app: &AppHandle) {
     let Some(win) = window(app) else { return };
     let _ = win.set_always_on_top(true);
     let _ = win.set_skip_taskbar(true);
+    let _ = win.set_ignore_cursor_events(true);
     #[cfg(windows)]
     win32::make_no_activate(&win);
 }
 
-pub fn update(app: &AppHandle, cfg: &Config, view: &BarView) {
-    let Some(win) = window(app) else { return };
-    let payload = BarPayload { view: view.clone(), position: cfg.settings.bar.position };
-    if !view.open {
-        let _ = win.hide();
-        let _ = win.emit("bar-state", payload);
-        return;
-    }
-    let monitor = win.primary_monitor().ok().flatten().or_else(|| win.current_monitor().ok().flatten());
-    let Some(m) = monitor else { return };
-    let scale = m.scale_factor();
-    let (mx, my) = (m.position().x, m.position().y);
-    let (mw, mh) = (m.size().width as i32, m.size().height as i32);
-    let bar_h = (BAR_H * scale).round() as i32;
-    let search_h = if view.searching { (SEARCH_H * scale).round() as i32 } else { 0 };
-    let h = bar_h + search_h;
-    let bar = &cfg.settings.bar;
-    let (x, y, w) = match bar.position {
-        BarPosition::Top => (mx, my, mw),
-        BarPosition::Bottom => (mx, my + mh - h, mw),
-        BarPosition::Floating => {
-            let w = ((FLOAT_W * scale).round() as i32).min(mw);
-            let fx = bar.float_x.unwrap_or(mx + (mw - w) / 2);
-            let fy = bar.float_y.unwrap_or(my + mh - bar_h - (140.0 * scale) as i32);
-            // la recherche s'ouvre au-dessus de la barre : la barre ne bouge pas
-            (fx, fy - search_h, w)
-        }
-    };
-    let _ = win.set_size(PhysicalSize::new(w.max(200) as u32, h as u32));
-    let _ = win.set_position(PhysicalPosition::new(x, y));
-    let _ = win.emit("bar-state", payload);
-    show_no_activate(&win);
+/// Écran où se trouve la souris (sinon l'écran principal).
+fn target_monitor(app: &AppHandle) -> Option<Monitor> {
+    app.cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
 }
 
-/// Position de la barre flottante (haut de la barre, sans la recherche).
-pub fn float_bar_origin(win: &WebviewWindow, searching: bool) -> Option<(i32, i32)> {
-    let pos = win.outer_position().ok()?;
-    let scale = win.scale_factor().unwrap_or(1.0);
-    let off = if searching { (SEARCH_H * scale).round() as i32 } else { 0 };
-    Some((pos.x, pos.y + off))
+pub fn update(app: &AppHandle, cfg: &Config, view: &BarView, move_mode: bool) {
+    let Some(win) = window(app) else { return };
+    let payload = BarPayload { view: view.clone(), bar: cfg.settings.bar.clone(), move_mode };
+    if !view.open && !move_mode {
+        let _ = win.emit("bar-state", payload);
+        let _ = win.hide();
+        return;
+    }
+    if let Some(m) = target_monitor(app) {
+        let _ = win.set_position(PhysicalPosition::new(m.position().x, m.position().y));
+        let _ = win.set_size(PhysicalSize::new(m.size().width, m.size().height));
+    }
+    // traversable sauf pendant le placement de la barre
+    let _ = win.set_ignore_cursor_events(!move_mode);
+    let _ = win.emit("bar-state", payload);
+    show_no_activate(&win);
 }
 
 fn show_no_activate(win: &WebviewWindow) {

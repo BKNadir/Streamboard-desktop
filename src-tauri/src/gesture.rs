@@ -35,7 +35,7 @@ pub struct Timing {
 
 impl Default for Timing {
     fn default() -> Self {
-        Self { long_press: Duration::from_millis(400), multi_click: Duration::from_millis(250) }
+        Self { long_press: Duration::from_millis(400), multi_click: Duration::from_millis(400) }
     }
 }
 
@@ -222,8 +222,8 @@ mod tests {
         let t = Instant::now();
         e.down(K, t);
         assert!(e.up(K, p, t + ms(50)).is_empty());
-        assert_eq!(e.next_deadline(|_| p), Some(t + ms(300)));
-        assert_eq!(e.tick(t + ms(300), |_| p), vec![Out::Clicks(K, 1)]);
+        assert_eq!(e.next_deadline(|_| p), Some(t + ms(450)));
+        assert_eq!(e.tick(t + ms(450), |_| p), vec![Out::Clicks(K, 1)]);
     }
 
     #[test]

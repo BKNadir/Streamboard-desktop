@@ -130,7 +130,6 @@
   "bar.noMatch": "nessun suono",
   "bar.escCancel": "Esc annulla",
   "bar.empty": "Nessun suono in questo gruppo",
-  "bar.move": "Sposta la barra",
   "unit.kb": "{n} KB",
   "unit.mb": "{n} MB",
   "settings.systemDefault": "Non definito (dispositivo predefinito di Windows)",
@@ -142,5 +141,14 @@
   "action.barNext": "Barra: suono successivo",
   "action.barPrev": "Barra: suono precedente",
   "action.barNext.short": "barra «{group}» → successivo",
-  "action.barPrev.short": "barra «{group}» → precedente"
+  "action.barPrev.short": "barra «{group}» → precedente",
+  "common.stop": "Ferma",
+  "settings.placeBar": "Posiziona la barra…",
+  "settings.previewBar": "Mostra la barra",
+  "settings.dimScreen": "Scurisci lo schermo quando la barra è aperta",
+  "settings.dimOpacity": "Oscuramento",
+  "settings.textScale": "Dimensione del testo della barra",
+  "bar.moveHelp": "Trascina la barra dove vuoi, poi clicca Fatto.",
+  "bar.moveDocked": "Anteprima della barra agganciata.",
+  "bar.done": "Fatto"
 }

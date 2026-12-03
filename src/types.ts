@@ -62,6 +62,17 @@ export interface Tirage {
   noRepeat: boolean;
 }
 
+export interface BarSettings {
+  position: BarPosition;
+  /** Centre de la barre flottante, en fraction de l'écran. */
+  floatX: number;
+  floatY: number;
+  autoCloseMs: number;
+  dimScreen: boolean;
+  dimOpacity: number;
+  textScale: number;
+}
+
 export interface Settings {
   language: string;
   launchAtStartup: boolean;
@@ -70,7 +81,7 @@ export interface Settings {
   checkUpdates: boolean;
   longPressMs: number;
   multiClickMs: number;
-  bar: { position: BarPosition; floatX?: number | null; floatY?: number | null; autoCloseMs: number };
+  bar: BarSettings;
   audio: {
     output: DeviceChoice;
     monitor: DeviceChoice;
@@ -109,7 +120,8 @@ export interface BarView {
 
 export interface BarPayload {
   view: BarView;
-  position: BarPosition;
+  bar: BarSettings;
+  moveMode: boolean;
 }
 
 export const newId = (): string =>

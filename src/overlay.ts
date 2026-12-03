@@ -1,4 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import "./overlay.css";
+import logoUrl from "./assets/logo.svg";
+import { h } from "./dom";
+import { setLanguage, t } from "./i18n";
+import type { BarPayload, Config } from "./types";
 
 /** Appelle une commande en réessayant tant que le backend démarre. */
 async function ready<T>(cmd: string): Promise<T> {
@@ -11,54 +17,61 @@ async function ready<T>(cmd: string): Promise<T> {
     }
   }
 }
-import { listen } from "@tauri-apps/api/event";
-import "./overlay.css";
-import logoUrl from "./assets/logo.svg";
-import { h } from "./dom";
-import { setLanguage, t } from "./i18n";
-import type { BarPayload, Config } from "./types";
 
 const root = document.getElementById("bar-root")!;
 const VISIBLE = 7;
+let lastSel: number | null = null;
+let lastGroup: string | null = null;
 
 async function syncLanguage(): Promise<void> {
   const cfg = await ready<Config>("get_config");
   setLanguage(cfg.settings.language);
 }
 
-function render({ view, position }: BarPayload): void {
-  root.className = `pos-${position}`;
-  if (!view.open) {
+/** Indices affichés : le son sélectionné toujours au centre, la liste tourne autour. */
+function slots(n: number, sel: number): { index: number; offset: number }[] {
+  if (n === 0) return [];
+  const count = Math.min(VISIBLE, n);
+  const before = Math.floor((count - 1) / 2);
+  const out: { index: number; offset: number }[] = [];
+  for (let k = -before; k < count - before; k++) {
+    out.push({ index: (((sel + k) % n) + n) % n, offset: k });
+  }
+  return out;
+}
+
+function render(p: BarPayload): void {
+  const { view, bar, moveMode } = p;
+  document.documentElement.style.setProperty("--s", String(bar.textScale || 1));
+  root.className = `pos-${bar.position}${moveMode ? " moving" : ""}`;
+  if (!view.open && !moveMode) {
     root.replaceChildren();
+    lastSel = null;
     return;
   }
+
+  // sens de défilement pour l'animation (la liste glisse, la sélection reste au centre)
   const n = view.items.length;
-  const half = Math.floor(VISIBLE / 2);
-  const slots: HTMLElement[] = [];
-  if (n === 0) {
-    slots.push(h("span", { class: "empty" }, t("bar.empty")));
-  } else {
-    const count = Math.min(VISIBLE, n);
-    const start = n <= VISIBLE ? 0 : view.sel - half;
-    for (let k = 0; k < count; k++) {
-      const i = n <= VISIBLE ? k : (((start + k) % n) + n) % n;
-      const item = view.items[i];
-      const dist = Math.abs(i - view.sel);
-      slots.push(
-        h(
-          "button",
-          {
-            class: `item${i === view.sel ? " sel" : ""}`,
-            type: "button",
-            style: `opacity:${i === view.sel ? 1 : Math.max(0.35, 1 - Math.min(dist, half) * 0.2)}`,
-            onclick: () => invoke("bar_pick", { index: i }),
-          },
-          h("span", { class: "code" }, item.code),
-          h("span", { class: "name" }, item.name),
-        ),
-      );
-    }
+  let slide = "";
+  if (lastSel !== null && lastGroup === view.group && n > 1 && lastSel !== view.sel) {
+    const fwd = (view.sel - lastSel + n) % n === 1;
+    const back = (lastSel - view.sel + n) % n === 1;
+    slide = fwd ? " slide-next" : back ? " slide-prev" : "";
   }
+  lastSel = view.sel;
+  lastGroup = view.group;
+
+  const items =
+    n === 0
+      ? [h("span", { class: "empty" }, t("bar.empty"))]
+      : slots(n, view.sel).map(({ index, offset }) =>
+          h(
+            "div",
+            { class: `item${offset === 0 ? " sel" : ""}`, style: `opacity:${offset === 0 ? 1 : Math.max(0.3, 1 - Math.abs(offset) * 0.22)}` },
+            h("span", { class: "code" }, view.items[index].code),
+            h("span", { class: "name" }, view.items[index].name),
+          ),
+        );
 
   const search = view.searching
     ? h(
@@ -71,48 +84,73 @@ function render({ view, position }: BarPayload): void {
       )
     : null;
 
-  const handle =
-    position === "floating"
-      ? h("div", { class: "handle", title: t("bar.move"), onpointerdown: startDrag }, "⠿")
-      : null;
-
-  const bar = h(
+  const barEl = h(
     "section",
     { class: "bar", "aria-label": t("bar.label") },
-    handle,
     h("img", { class: "logo", src: logoUrl, alt: "" }),
     h("div", { class: "brand" }, h("strong", {}, "StreamBoard"), h("span", { class: "muted" }, view.group || t("common.allSounds"))),
-    h("div", { class: "strip" }, slots),
+    h("div", { class: `strip${slide}` }, items),
   );
 
-  // collée en haut : la recherche s'ouvre sous la barre
-  root.replaceChildren(...(position === "top" ? [bar, search] : [search, bar]).filter((x): x is HTMLElement => !!x));
+  const parts = (bar.position === "top" ? [barEl, search] : [search, barEl]).filter((x): x is HTMLElement => !!x);
+  const wrap = h("div", { class: "wrap" }, parts);
+  if (bar.position === "floating") {
+    wrap.style.left = `${bar.floatX * 100}%`;
+    wrap.style.top = `${bar.floatY * 100}%`;
+  }
+
+  const layers: HTMLElement[] = [];
+  if (bar.dimScreen && !moveMode) {
+    layers.push(h("div", { class: "dim", style: `opacity:${bar.dimOpacity}` }));
+  }
+  layers.push(wrap);
+  if (moveMode) {
+    layers.push(
+      h(
+        "div",
+        { class: "move-help" },
+        h("span", {}, bar.position === "floating" ? t("bar.moveHelp") : t("bar.moveDocked")),
+        h("button", { type: "button", onclick: () => invoke("bar_move_mode", { on: false }) }, t("bar.done")),
+      ),
+    );
+    if (bar.position === "floating") enableDrag(wrap);
+  }
+  root.replaceChildren(...layers);
 }
 
-// déplacement de la barre flottante
-function startDrag(e: PointerEvent): void {
-  const el = e.currentTarget as HTMLElement;
-  el.setPointerCapture(e.pointerId);
-  const x0 = e.screenX;
-  const y0 = e.screenY;
-  invoke("bar_drag_start");
-  const move = (ev: PointerEvent) => invoke("bar_drag", { dx: ev.screenX - x0, dy: ev.screenY - y0 });
-  const up = () => {
-    el.removeEventListener("pointermove", move);
-    el.removeEventListener("pointerup", up);
-    invoke("bar_drag_end");
-  };
-  el.addEventListener("pointermove", move);
-  el.addEventListener("pointerup", up);
+// placement de la barre flottante (mode « placer la barre » seulement)
+function enableDrag(wrap: HTMLElement): void {
+  wrap.classList.add("draggable");
+  wrap.addEventListener("pointerdown", (e) => {
+    wrap.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const left = wrap.offsetLeft;
+    const top = wrap.offsetTop;
+    const move = (ev: PointerEvent) => {
+      wrap.style.left = `${left + ev.clientX - startX}px`;
+      wrap.style.top = `${top + ev.clientY - startY}px`;
+    };
+    const up = () => {
+      wrap.removeEventListener("pointermove", move);
+      wrap.removeEventListener("pointerup", up);
+      const x = wrap.offsetLeft / window.innerWidth;
+      const y = wrap.offsetTop / window.innerHeight;
+      invoke("bar_set_position", { x, y });
+    };
+    wrap.addEventListener("pointermove", move);
+    wrap.addEventListener("pointerup", up);
+  });
 }
 
 async function boot(): Promise<void> {
   await syncLanguage();
-  render(await invoke<BarPayload>("get_bar_state"));
+  render(await ready<BarPayload>("get_bar_state"));
   let wasOpen = false;
   await listen<BarPayload>("bar-state", async (e) => {
-    if (e.payload.view.open && !wasOpen) await syncLanguage();
-    wasOpen = e.payload.view.open;
+    const open = e.payload.view.open || e.payload.moveMode;
+    if (open && !wasOpen) await syncLanguage();
+    wasOpen = open;
     render(e.payload);
   });
 }

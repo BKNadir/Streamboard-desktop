@@ -17,7 +17,11 @@ pub enum AudioCmd {
     Configure(AudioSettings),
     Play { key: String, path: PathBuf, volume: f32, mode: PlayMode },
     StopAll,
+    Stop { key: String },
 }
+
+/// Appelée quand la liste des sons en cours change (clés des sons).
+pub type OnPlaying = Box<dyn Fn(Vec<String>) + Send>;
 
 #[derive(Clone)]
 pub struct Audio {
@@ -25,14 +29,25 @@ pub struct Audio {
 }
 
 impl Audio {
-    pub fn start(settings: AudioSettings) -> Audio {
+    pub fn start(settings: AudioSettings, on_playing: OnPlaying) -> Audio {
         let (tx, rx) = channel::<AudioCmd>();
         std::thread::Builder::new()
             .name("streamboard-audio".into())
             .spawn(move || {
                 let mut p = Player::new(settings);
-                while let Ok(cmd) = rx.recv() {
-                    p.handle(cmd);
+                let mut reported: Vec<String> = Vec::new();
+                loop {
+                    match rx.recv_timeout(std::time::Duration::from_millis(150)) {
+                        Ok(cmd) => p.handle(cmd),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => p.cleanup(),
+                        Err(_) => return,
+                    }
+                    let mut now: Vec<String> = p.playing.keys().cloned().collect();
+                    now.sort();
+                    if now != reported {
+                        on_playing(now.clone());
+                        reported = now;
+                    }
                 }
             })
             .expect("thread audio");
@@ -115,12 +130,17 @@ impl Player {
         self.settings = s;
     }
 
-    fn handle(&mut self, cmd: AudioCmd) {
+    fn cleanup(&mut self) {
         self.playing.retain(|_, v| {
             v.retain(|s| !s.empty());
             !v.is_empty()
         });
+    }
+
+    fn handle(&mut self, cmd: AudioCmd) {
+        self.cleanup();
         match cmd {
+            AudioCmd::Stop { key } => self.stop(&key),
             AudioCmd::Configure(s) => self.configure(s),
             AudioCmd::StopAll => {
                 for (_, v) in self.playing.drain() {

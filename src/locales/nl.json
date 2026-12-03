@@ -130,7 +130,6 @@
   "bar.noMatch": "geen geluid",
   "bar.escCancel": "Esc annuleren",
   "bar.empty": "Geen geluiden in deze groep",
-  "bar.move": "Balk verplaatsen",
   "unit.kb": "{n} KB",
   "unit.mb": "{n} MB",
   "settings.systemDefault": "Niet ingesteld (standaardapparaat van Windows)",
@@ -142,5 +141,14 @@
   "action.barNext": "Balk: volgend geluid",
   "action.barPrev": "Balk: vorig geluid",
   "action.barNext.short": "balk ‘{group}’ → volgende",
-  "action.barPrev.short": "balk ‘{group}’ → vorige"
+  "action.barPrev.short": "balk ‘{group}’ → vorige",
+  "common.stop": "Stoppen",
+  "settings.placeBar": "Balk plaatsen…",
+  "settings.previewBar": "Balk bekijken",
+  "settings.dimScreen": "Scherm dimmen terwijl de balk open is",
+  "settings.dimOpacity": "Dimmen",
+  "settings.textScale": "Tekstgrootte van de balk",
+  "bar.moveHelp": "Sleep de balk naar de gewenste plek en klik op Klaar.",
+  "bar.moveDocked": "Voorbeeld van de vastgezette balk.",
+  "bar.done": "Klaar"
 }

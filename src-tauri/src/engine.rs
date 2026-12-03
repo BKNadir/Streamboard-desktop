@@ -284,13 +284,6 @@ impl<H: Host> Engine<H> {
 
     fn input(&mut self, ev: RawEvent) {
         let now = ev.at;
-        log::debug!(
-            "entrée {:?} mods={:?} capture={} barre={}",
-            ev.kind,
-            ev.mods,
-            self.block.capture.load(Ordering::Relaxed),
-            self.bar.view.open
-        );
         if self.block.capture.load(Ordering::Relaxed) {
             let spec = match ev.kind {
                 RawKind::Down(MainInput::Key(k)) if !vk::is_modifier(k) => Some(InputSpec::Key { vk: k, mods: ev.mods }),
@@ -346,6 +339,7 @@ impl<H: Host> Engine<H> {
                     input::main_of(&t.input) == Some(m) && input::mods_of(&t.input) == ev.mods
                 });
                 if let Some(i) = idx {
+                    log::debug!("déclencheur « {} » appuyé", self.cfg.triggers[i].id);
                     self.active.insert(m, i);
                     self.gestures.down(i, now);
                 }
@@ -393,6 +387,7 @@ impl<H: Host> Engine<H> {
                 .get(i)
                 .and_then(|t| t.gestures.iter().find(|b| b.gesture == g))
                 .map(|b| b.action.clone());
+            log::debug!("geste {g:?} sur le déclencheur n°{i} → {action:?}");
             if let Some(a) = action {
                 self.run_action(a, Instant::now());
             }
@@ -442,6 +437,7 @@ impl<H: Host> Engine<H> {
     }
 
     fn open_bar(&mut self, group: &str, now: Instant) {
+        log::debug!("ouverture de la barre (groupe « {group} »)");
         let items: Vec<BarItem> = self
             .cfg
             .bar_sounds(group)
@@ -625,6 +621,29 @@ mod tests {
         e.handle(ev(RawKind::Down(X2), t), t);
         e.handle(ev(RawKind::Up(X2), t), t);
         assert_eq!(host.0.borrow().played, vec!["s2"]);
+    }
+
+    #[test]
+    fn double_click_with_single_and_long_bound() {
+        let (mut e, host, _b) = setup();
+        let mut cfg = e.cfg.clone();
+        cfg.triggers[0].gestures.push(GestureBinding { gesture: Gesture::Double, action: Action::PlaySound { sound_id: "s9".into() } });
+        e.set_config(cfg);
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        e.handle(ev(RawKind::Down(X2), t), t);
+        e.handle(ev(RawKind::Up(X2), t + ms(60)), t);
+        e.tick(t + ms(200));
+        e.handle(ev(RawKind::Down(X2), t + ms(250)), t);
+        e.handle(ev(RawKind::Up(X2), t + ms(300)), t);
+        assert_eq!(host.0.borrow().played, vec!["s9"]);
+        // un clic seul joue après la fenêtre du double clic
+        let t2 = t + Duration::from_secs(2);
+        e.handle(ev(RawKind::Down(X2), t2), t2);
+        e.handle(ev(RawKind::Up(X2), t2 + ms(60)), t2);
+        assert_eq!(host.0.borrow().played.len(), 1);
+        e.tick(t2 + ms(60) + Duration::from_millis(e.cfg.settings.multi_click_ms));
+        assert_eq!(host.0.borrow().played, vec!["s9", "s1"]);
     }
 
     #[test]

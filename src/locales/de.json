@@ -130,7 +130,6 @@
   "bar.noMatch": "kein Sound",
   "bar.escCancel": "Esc abbrechen",
   "bar.empty": "Keine Sounds in dieser Gruppe",
-  "bar.move": "Leiste verschieben",
   "unit.kb": "{n} KB",
   "unit.mb": "{n} MB",
   "settings.systemDefault": "Nicht festgelegt (Windows-Standardgerät)",
@@ -142,5 +141,14 @@
   "action.barNext": "Leiste: nächster Sound",
   "action.barPrev": "Leiste: vorheriger Sound",
   "action.barNext.short": "Leiste „{group}“ → weiter",
-  "action.barPrev.short": "Leiste „{group}“ → zurück"
+  "action.barPrev.short": "Leiste „{group}“ → zurück",
+  "common.stop": "Stoppen",
+  "settings.placeBar": "Leiste platzieren…",
+  "settings.previewBar": "Leiste anzeigen",
+  "settings.dimScreen": "Bildschirm abdunkeln, solange die Leiste offen ist",
+  "settings.dimOpacity": "Abdunklung",
+  "settings.textScale": "Textgröße der Leiste",
+  "bar.moveHelp": "Zieh die Leiste an die gewünschte Stelle und klicke auf Fertig.",
+  "bar.moveDocked": "Vorschau der angedockten Leiste.",
+  "bar.done": "Fertig"
 }

@@ -223,10 +223,28 @@ input[type="radio"] {
   accent-color: var(--accent);
 }
 input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-height: 0;
+  height: 22px;
   padding: 0;
-  accent-color: var(--accent);
   border: 0;
   background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line2);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 input[type="url"] {
   flex: 1;
@@ -345,6 +363,11 @@ input[type="url"] {
 .handle {
   color: #64748b;
   cursor: grab;
+  padding: 6px 2px;
+}
+.icon-btn.stop {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 .code {
   color: var(--accent);

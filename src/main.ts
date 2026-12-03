@@ -44,6 +44,9 @@ let devices: { outputs: string[]; inputs: string[]; defaultOutput?: string | nul
 let cacheInfo: CacheInfo | null = null;
 let notice: { text: string; error: boolean } | null = null;
 let saveTimer: number | undefined;
+/** Clés des sons en cours de lecture (id, ou "preview:id" pour l'écoute). */
+let playing = new Set<string>();
+let moveMode = false;
 
 const app = document.getElementById("app")!;
 
@@ -500,6 +503,10 @@ async function addFiles(): Promise<void> {
   persist();
 }
 
+function isPlaying(id: string): boolean {
+  return playing.has(id) || playing.has(`preview:${id}`);
+}
+
 function sourceLabel(s: Sound): string {
   switch (s.source.kind) {
     case "file":
@@ -562,11 +569,6 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
     {
       class: "tr",
       role: "row",
-      draggable: "true",
-      ondragstart: (e: DragEvent) => {
-        dragIndex = i;
-        e.dataTransfer?.setData("text/plain", String(i));
-      },
       ondragover: (e: DragEvent) => e.preventDefault(),
       ondrop: (e: DragEvent) => {
         e.preventDefault();
@@ -577,7 +579,21 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
         persist();
       },
     },
-    h("div", { class: "handle", title: t("sounds.dragHint"), "aria-hidden": "true" }, "⠿"),
+    // seule la poignée est déplaçable : les champs et curseurs restent utilisables
+    h(
+      "div",
+      {
+        class: "handle",
+        title: t("sounds.dragHint"),
+        draggable: "true",
+        ondragstart: (e: DragEvent) => {
+          dragIndex = i;
+          e.dataTransfer?.setData("text/plain", String(i));
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+        },
+      },
+      "⠿",
+    ),
     h("div", { class: "code" }, codeOf(s)),
     h("div", {}, h("input", { value: s.name, "aria-label": t("common.name"), "data-key": `name-${s.id}`, oninput: (e: Event) => ((s.name = (e.target as HTMLInputElement).value), persist(false)) })),
     h("div", { class: `src src-${s.source.kind}`, title: s.source.kind === "url" ? s.source.url : s.source.path }, sourceLabel(s)),
@@ -626,7 +642,21 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
     h(
       "div",
       { class: "row nowrap" },
-      h("button", { class: "icon-btn", type: "button", "aria-label": t("common.play"), onclick: () => invoke("preview_sound", { sound: s }) }, "▶"),
+      isPlaying(s.id)
+        ? h(
+            "button",
+            {
+              class: "icon-btn stop",
+              type: "button",
+              "aria-label": t("common.stop"),
+              onclick: () => {
+                invoke("stop_sound", { key: `preview:${s.id}` });
+                invoke("stop_sound", { key: s.id });
+              },
+            },
+            "■",
+          )
+        : h("button", { class: "icon-btn", type: "button", "aria-label": t("common.play"), onclick: () => invoke("preview_sound", { sound: s }) }, "▶"),
       h(
         "button",
         {
@@ -822,10 +852,10 @@ function deviceSelect(label: string, value: DeviceChoice, list: string[], system
   );
 }
 
-function rangeField(label: string, value: number, set: (v: number) => void): HTMLElement {
+function rangeField(label: string, value: number, set: (v: number) => void, min = 0, max = 1): HTMLElement {
   return field(
     `${label} · ${Math.round(value * 100)} %`,
-    h("input", { type: "range", min: "0", max: "1", step: "0.05", value: String(value), onchange: (e: Event) => (set(Number((e.target as HTMLInputElement).value)), persist()) }),
+    h("input", { type: "range", min: String(min), max: String(max), step: "0.05", value: String(value), onchange: (e: Event) => (set(Number((e.target as HTMLInputElement).value)), persist()) }),
   );
 }
 
@@ -885,6 +915,24 @@ function settingsPage(): HTMLElement {
           ),
         ),
         h("p", { class: "muted small" }, t("settings.dockedNote")),
+        h(
+          "button",
+          { class: `btn ${moveMode ? "primary" : "outline"}`, type: "button", onclick: () => invoke("bar_move_mode", { on: !moveMode }) },
+          moveMode ? t("bar.done") : s.bar.position === "floating" ? t("settings.placeBar") : t("settings.previewBar"),
+        ),
+        check(t("settings.dimScreen"), s.bar.dimScreen, (v) => (s.bar.dimScreen = v)),
+        s.bar.dimScreen ? rangeField(t("settings.dimOpacity"), s.bar.dimOpacity, (v) => (s.bar.dimOpacity = v), 0.1, 0.9) : null,
+        field(
+          `${t("settings.textScale")} · ${Math.round(s.bar.textScale * 100)} %`,
+          h("input", {
+            type: "range",
+            min: "0.8",
+            max: "2",
+            step: "0.1",
+            value: String(s.bar.textScale),
+            onchange: (e: Event) => ((s.bar.textScale = Number((e.target as HTMLInputElement).value)), persist()),
+          }),
+        ),
         field(
           t("settings.autoClose"),
           h(
@@ -1007,6 +1055,14 @@ async function boot(): Promise<void> {
   devices = await invoke("list_audio_devices");
   await refreshCache();
   await listen<InputSpec>("capture-result", (e) => onCaptured(e.payload));
+  await listen<string[]>("playing", (e) => {
+    playing = new Set(e.payload);
+    if (tab === "sounds") render();
+  });
+  await listen<boolean>("move-mode", (e) => {
+    moveMode = e.payload;
+    render();
+  });
   await listen<Config>("config-changed", (e) => {
     cfg = e.payload;
     render();

@@ -130,7 +130,6 @@
   "bar.noMatch": "aucun son",
   "bar.escCancel": "Échap annuler",
   "bar.empty": "Aucun son dans ce groupe",
-  "bar.move": "Déplacer la barre",
   "unit.kb": "{n} Ko",
   "unit.mb": "{n} Mo",
   "settings.systemDefault": "Non défini (périphérique par défaut de Windows)",
@@ -142,5 +141,14 @@
   "action.barNext": "Barre : son suivant",
   "action.barPrev": "Barre : son précédent",
   "action.barNext.short": "barre « {group} » → suivant",
-  "action.barPrev.short": "barre « {group} » → précédent"
+  "action.barPrev.short": "barre « {group} » → précédent",
+  "common.stop": "Arrêter",
+  "settings.placeBar": "Placer la barre…",
+  "settings.previewBar": "Voir la barre",
+  "settings.dimScreen": "Assombrir l'écran quand la barre est ouverte",
+  "settings.dimOpacity": "Assombrissement",
+  "settings.textScale": "Taille du texte de la barre",
+  "bar.moveHelp": "Glisse la barre où tu veux, puis clique sur Terminé.",
+  "bar.moveDocked": "Aperçu de la barre collée au bord.",
+  "bar.done": "Terminé"
 }

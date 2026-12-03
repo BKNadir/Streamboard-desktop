@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const CONFIG_VERSION: u32 = 1;
+pub const CONFIG_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -57,7 +57,7 @@ impl Default for Settings {
             close_to_tray: true,
             check_updates: true,
             long_press_ms: 400,
-            multi_click_ms: 250,
+            multi_click_ms: 400,
             bar: BarSettings::default(),
             audio: AudioSettings::default(),
             cache_dir: None,
@@ -78,16 +78,30 @@ pub enum BarPosition {
 #[serde(rename_all = "camelCase", default)]
 pub struct BarSettings {
     pub position: BarPosition,
-    /// Position de la barre flottante (pixels physiques), `None` = centrée en bas.
-    pub float_x: Option<i32>,
-    pub float_y: Option<i32>,
+    /// Centre de la barre flottante, en fraction de l'écran (0..1).
+    pub float_x: f32,
+    pub float_y: f32,
     /// Fermeture automatique sans action (ms), 0 = jamais.
     pub auto_close_ms: u64,
+    /// Assombrit tout l'écran derrière la barre pour mieux lire.
+    pub dim_screen: bool,
+    /// Opacité de l'assombrissement (0..1).
+    pub dim_opacity: f32,
+    /// Taille du texte de la barre (1 = normal).
+    pub text_scale: f32,
 }
 
 impl Default for BarSettings {
     fn default() -> Self {
-        Self { position: BarPosition::Floating, float_x: None, float_y: None, auto_close_ms: 4000 }
+        Self {
+            position: BarPosition::Floating,
+            float_x: 0.5,
+            float_y: 0.8,
+            auto_close_ms: 4000,
+            dim_screen: false,
+            dim_opacity: 0.45,
+            text_scale: 1.0,
+        }
     }
 }
 
@@ -281,7 +295,10 @@ impl Config {
     pub fn load(path: &Path) -> Config {
         match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Config>(&text) {
-                Ok(c) => c,
+                Ok(mut c) => {
+                    c.migrate();
+                    c
+                }
                 Err(e) => {
                     log::error!("config illisible ({e}), sauvegarde en .bak et config par défaut");
                     let _ = std::fs::copy(path, path.with_extension("json.bak"));
@@ -300,6 +317,17 @@ impl Config {
         std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
         std::fs::rename(&tmp, path)?;
         Ok(())
+    }
+
+    /// Met à jour une config d'une version précédente.
+    pub fn migrate(&mut self) {
+        if self.version < 2 {
+            // 250 ms était trop court pour un double clic confortable
+            if self.settings.multi_click_ms == 250 {
+                self.settings.multi_click_ms = 400;
+            }
+        }
+        self.version = CONFIG_VERSION;
     }
 
     /// Sons visibles dans la barre pour un groupe ("" = tous), dans l'ordre.
