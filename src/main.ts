@@ -592,9 +592,15 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
     {
       class: "tr",
       role: "row",
-      ondragover: (e: DragEvent) => e.preventDefault(),
+      ondragover: (e: DragEvent) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        (e.currentTarget as HTMLElement).classList.add("drop-target");
+      },
+      ondragleave: (e: DragEvent) => (e.currentTarget as HTMLElement).classList.remove("drop-target"),
       ondrop: (e: DragEvent) => {
         e.preventDefault();
+        (e.currentTarget as HTMLElement).classList.remove("drop-target");
         if (dragIndex === null || dragIndex === i) return;
         const [moved] = cfg.sounds.splice(dragIndex, 1);
         cfg.sounds.splice(i, 0, moved);
