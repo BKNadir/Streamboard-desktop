@@ -84,6 +84,18 @@ impl Host for AppHost {
     fn end_move_mode(&self) {
         set_move_mode(&self.app, &self.cfg, &self.bar, &self.block, false);
     }
+    fn groups_changed(&self, active: Vec<String>) {
+        let mut cfg = self.cfg.write().unwrap();
+        for g in &mut cfg.groups {
+            g.active = active.contains(&g.id);
+        }
+        if let Some(path) = self.app.try_state::<AppState>().map(|s| s.cfg_path.clone()) {
+            if let Err(e) = cfg.save(&path) {
+                log::error!("sauvegarde de la sélection de groupes impossible : {e}");
+            }
+        }
+        let _ = self.app.emit_to("main", "config-changed", cfg.clone());
+    }
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -229,12 +241,25 @@ fn set_move_mode(app: &AppHandle, cfg: &RwLock<Config>, bar: &Mutex<BarView>, bl
         BarView {
             open: true,
             group: String::new(),
-            items: cfg
-                .sounds
-                .iter()
-                .enumerate()
-                .map(|(i, s)| engine::BarItem { id: s.id.clone(), name: s.name.clone(), code: format!("{:02}", i + 1) })
-                .collect(),
+            label: cfg.hud_label(""),
+            items: {
+                let mut entries: Vec<(String, String, String)> = cfg
+                    .hud_entries("")
+                    .into_iter()
+                    .map(|e| {
+                        let kind = if matches!(e.item, config::ItemRef::Tirage(_)) { "tirage" } else { "sound" };
+                        (e.item.key(), kind.to_string(), e.name)
+                    })
+                    .collect();
+                if entries.is_empty() {
+                    entries = cfg.sounds.iter().map(|s| (format!("s:{}", s.id), "sound".to_string(), s.name.clone())).collect();
+                }
+                entries
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (id, kind, name))| engine::BarItem { id, kind, name, code: format!("{:02}", i + 1) })
+                    .collect()
+            },
             ..BarView::default()
         }
     } else {

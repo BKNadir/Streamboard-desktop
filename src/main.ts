@@ -19,10 +19,13 @@ import logoUrl from "./assets/logo.svg";
 import { h, option } from "./dom";
 import { LANGUAGES, setLanguage, t } from "./i18n";
 import { inputLabel, sameInput } from "./keys";
+import { getVersion } from "@tauri-apps/api/app";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import type { Group, ItemRef } from "./types";
 import type { Action, Config, DeviceChoice, Gesture, InputSpec, PlayMode, Sound, Tirage, Trigger } from "./types";
 import { newId } from "./types";
 
-type Tab = "shortcuts" | "sounds" | "tirages" | "recording" | "settings";
+type Tab = "sounds" | "tirages" | "groups" | "shortcuts" | "recording" | "about" | "settings";
 type Capture =
   | { mode: "new" }
   | { mode: "replace"; triggerId: string }
@@ -36,7 +39,9 @@ interface CacheInfo {
 }
 
 let cfg!: Config;
-let tab: Tab = "shortcuts";
+let tab: Tab = "sounds";
+let selGroup: string | null = null;
+let appVersion = "";
 let selTrigger: string | null = null;
 let selTirage: string | null = null;
 let capture: Capture | null = null;
@@ -78,17 +83,72 @@ function formatBytes(n: number): string {
 
 const GESTURES: Gesture[] = ["single", "double", "triple", "long"];
 
-function groups(): string[] {
-  return [...new Set(cfg.sounds.map((s) => s.group).filter((g) => g))].sort();
+function groups(): Group[] {
+  return cfg.groups ?? [];
 }
 
-function groupLabel(g: string): string {
-  return g ? g : t("common.allSounds");
+/** "" = les groupes sélectionnés ; sinon l'identifiant d'un groupe. */
+function groupLabel(id: string): string {
+  return id ? groups().find((g) => g.id === id)?.name ?? "?" : t("groups.selected");
 }
 
-function codeOf(s: Sound): string {
-  const list = cfg.sounds.filter((x) => x.group === s.group);
-  return String(list.indexOf(s) + 1).padStart(2, "0");
+function sameItem(a: ItemRef, b: ItemRef): boolean {
+  return a.kind === b.kind && a.id === b.id;
+}
+
+function groupsOf(item: ItemRef): Group[] {
+  return groups().filter((g) => g.items.some((x) => sameItem(x, item)));
+}
+
+function removeFromGroups(item: ItemRef): void {
+  groups().forEach((g) => (g.items = g.items.filter((x) => !sameItem(x, item))));
+}
+
+/** Étiquettes des groupes d'un son ou d'un tirage, avec ajout et retrait. */
+function groupChips(item: ItemRef): HTMLElement {
+  const mine = groupsOf(item);
+  const others = groups().filter((g) => !mine.includes(g));
+  return h(
+    "div",
+    { class: "chips" },
+    mine.map((g) =>
+      h(
+        "span",
+        { class: "chip group" },
+        g.name,
+        h(
+          "button",
+          {
+            class: "chip-x",
+            type: "button",
+            "aria-label": t("groups.removeFrom", { name: g.name }),
+            onclick: () => ((g.items = g.items.filter((x) => !sameItem(x, item))), persist()),
+          },
+          "×",
+        ),
+      ),
+    ),
+    others.length
+      ? h(
+          "select",
+          {
+            class: "chip-add",
+            "aria-label": t("groups.addTo"),
+            onchange: (e: Event) => {
+              const g = groups().find((x) => x.id === (e.target as HTMLSelectElement).value);
+              if (g) {
+                g.items.push({ ...item });
+                persist();
+              }
+            },
+          },
+          option("", "+", true),
+          others.map((g) => option(g.id, g.name, false)),
+        )
+      : groups().length === 0
+        ? h("button", { class: "chip add", type: "button", onclick: () => ((tab = "groups"), render()) }, t("groups.create"))
+        : null,
+  );
 }
 
 function actionLabel(a: Action): string {
@@ -105,6 +165,10 @@ function actionLabel(a: Action): string {
       return t("action.stopAll");
     case "barStep":
       return t(a.forward ? "action.barNext.short" : "action.barPrev.short", { group: groupLabel(a.group) });
+    case "nextGroup":
+      return t("action.nextGroup");
+    case "prevGroup":
+      return t("action.prevGroup");
   }
 }
 
@@ -122,8 +186,11 @@ function uiType(a: Action | null): UiAction | "none" {
 }
 
 function defaultAction(type: UiAction): Action {
-  const g = groups()[0] ?? "";
+  const g = "";
   switch (type) {
+    case "nextGroup":
+    case "prevGroup":
+      return { type };
     case "barNext":
       return { type: "barStep", group: g, forward: true };
     case "barPrev":
@@ -239,7 +306,7 @@ function onCaptured(spec: InputSpec): void {
     flash(t("shortcuts.duplicate", { input: inputLabel(spec) }), true);
     return;
   }
-  const g = groups()[0] ?? "";
+  const g = "";
   const make = (gestures: Trigger["gestures"]): Trigger => ({
     id: newId(),
     input: spec,
@@ -291,20 +358,18 @@ function render(): void {
 }
 
 function sidebar(): HTMLElement {
-  const tabs: Tab[] = ["shortcuts", "sounds", "tirages", "recording", "settings"];
+  const tabs: Tab[] = ["sounds", "tirages", "groups", "shortcuts", "recording"];
+  const navBtn = (x: Tab) =>
+    h("button", { class: `nav-item${tab === x ? " active" : ""}`, type: "button", onclick: () => ((tab = x), render()) }, t(`tab.${x}`));
   return h(
     "nav",
     { class: "sidebar", "aria-label": t("app.panels") },
     h("div", { class: "brand" }, h("img", { class: "logo", src: logoUrl, alt: "" }), "StreamBoard"),
-    tabs.map((x) =>
-      h(
-        "button",
-        { class: `nav-item${tab === x ? " active" : ""}`, type: "button", onclick: () => ((tab = x), render()) },
-        t(`tab.${x}`),
-      ),
-    ),
+    tabs.map(navBtn),
     h("div", { class: "spacer" }),
-    h("button", { class: "btn ghost", type: "button", onclick: () => invoke("stop_all") }, "■ ", t("common.stopAll")),
+    h("button", { class: "btn ghost stop-all", type: "button", onclick: () => invoke("stop_all") }, "■ ", t("common.stopAll")),
+    navBtn("about"),
+    navBtn("settings"),
   );
 }
 
@@ -334,6 +399,10 @@ function page(): HTMLElement {
       return tiragesPage();
     case "recording":
       return recordingPage();
+    case "groups":
+      return groupsPage();
+    case "about":
+      return aboutPage();
     case "settings":
       return settingsPage();
   }
@@ -448,7 +517,7 @@ function gestureRow(tr: Trigger, g: Gesture, label: string): HTMLElement[] {
 }
 
 function actionEditor(a: Action | null, set: (a: Action | null) => void): HTMLElement {
-  const types: (UiAction | "none")[] = ["none", "playSelected", "openBar", "barNext", "barPrev", "playSound", "playTirage", "stopAll"];
+  const types: (UiAction | "none")[] = ["none", "playSelected", "openBar", "barNext", "barPrev", "nextGroup", "prevGroup", "playSound", "playTirage", "stopAll"];
   const typeSel = h(
     "select",
     { "aria-label": t("shortcuts.action"), onchange: (e: Event) => {
@@ -458,12 +527,12 @@ function actionEditor(a: Action | null, set: (a: Action | null) => void): HTMLEl
     types.map((x) => option(x, t(`action.${x}`), uiType(a) === x)),
   );
   let target: HTMLElement | null = null;
-  if (a && (a.type === "playSelected" || a.type === "openBar" || a.type === "barStep")) {
-    const opts = ["", ...groups()];
+  if (a && (a.type === "playSelected" || a.type === "openBar" || a.type === "barStep") && cfg.settings.perShortcutGroup) {
     target = h(
       "select",
       { "aria-label": t("common.group"), onchange: (e: Event) => set({ ...a, group: (e.target as HTMLSelectElement).value }) },
-      opts.map((g) => option(g, groupLabel(g), g === a.group)),
+      option("", t("groups.selected"), a.group === ""),
+      groups().map((g) => option(g.id, g.name, g.id === a.group)),
     );
   } else if (a && a.type === "playSound") {
     target = h(
@@ -507,7 +576,7 @@ async function addFromUrl(input: HTMLInputElement): Promise<void> {
   flash(t("sounds.downloading"));
   try {
     await invoke<string>("download_url", { url });
-    cfg.sounds.push({ id: newId(), name: nameFromUrl(url), group: groups()[0] ?? "", source: { kind: "url", url }, volume: 1, mode: "restart" });
+    cfg.sounds.push({ id: newId(), name: nameFromUrl(url), source: { kind: "url", url }, volume: 1, mode: "restart" });
     input.value = "";
     persist(false);
     flash(t("sounds.added"));
@@ -521,7 +590,7 @@ async function addFiles(): Promise<void> {
   if (!picked) return;
   const paths = Array.isArray(picked) ? picked : [picked];
   for (const p of paths) {
-    cfg.sounds.push({ id: newId(), name: nameFromPath(p), group: groups()[0] ?? "", source: { kind: "file", path: p }, volume: 1, mode: "restart" });
+    cfg.sounds.push({ id: newId(), name: nameFromPath(p), source: { kind: "file", path: p }, volume: 1, mode: "restart" });
   }
   persist();
 }
@@ -567,7 +636,6 @@ function soundsPage(): HTMLElement {
       h("div", { class: "row" }, url, h("button", { class: "btn primary", type: "button", onclick: () => addFromUrl(url) }, t("sounds.download"))),
       h("p", { class: "muted small" }, t("sounds.cacheNote")),
     ),
-    h("datalist", { id: "groups" }, groups().map((g) => h("option", { value: g }))),
     cfg.sounds.length === 0
       ? h("p", { class: "muted" }, t("sounds.empty"))
       : h(
@@ -576,7 +644,7 @@ function soundsPage(): HTMLElement {
           h(
             "div",
             { class: "tr head", role: "row" },
-            ["", t("common.code"), t("common.name"), t("common.source"), t("common.group"), t("common.shortcut"), t("common.volume"), t("common.mode"), ""].map((x) =>
+            ["", t("common.name"), t("common.source"), t("tab.groups"), t("common.shortcut"), t("common.volume"), t("common.mode"), ""].map((x) =>
               h("div", { role: "columnheader" }, x),
             ),
           ),
@@ -623,21 +691,9 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
       },
       "⠿",
     ),
-    h("div", { class: "code" }, codeOf(s)),
     h("div", {}, h("input", { value: s.name, "aria-label": t("common.name"), "data-key": `name-${s.id}`, oninput: (e: Event) => ((s.name = (e.target as HTMLInputElement).value), persist(false)) })),
     h("div", { class: `src src-${s.source.kind}`, title: s.source.kind === "url" ? s.source.url : s.source.path }, sourceLabel(s)),
-    h(
-      "div",
-      {},
-      h("input", {
-        value: s.group,
-        list: "groups",
-        placeholder: "—",
-        "aria-label": t("common.group"),
-        "data-key": `group-${s.id}`,
-        onchange: (e: Event) => ((s.group = (e.target as HTMLInputElement).value.trim()), persist()),
-      }),
-    ),
+    groupChips({ kind: "sound", id: s.id }),
     h(
       "div",
       { class: "chips" },
@@ -694,6 +750,7 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
           "aria-label": t("common.delete"),
           onclick: () => {
             cfg.sounds = cfg.sounds.filter((x) => x.id !== s.id);
+            removeFromGroups({ kind: "sound", id: s.id });
             cfg.tirages.forEach((x) => (x.soundIds = x.soundIds.filter((id) => id !== s.id)));
             persist();
           },
@@ -775,7 +832,6 @@ function tirageEditor(tr: Tirage): HTMLElement {
                 },
               }),
               s.name,
-              s.group ? h("span", { class: "muted small" }, ` · ${s.group}`) : null,
             ),
           ),
         ),
@@ -785,6 +841,7 @@ function tirageEditor(tr: Tirage): HTMLElement {
       h("input", { type: "checkbox", checked: tr.noRepeat, onchange: (e: Event) => ((tr.noRepeat = (e.target as HTMLInputElement).checked), persist(false)) }),
       t("tirages.noRepeat"),
     ),
+    h("div", { class: "field" }, h("span", { class: "label" }, t("tab.groups")), groupChips({ kind: "tirage", id: tr.id })),
     h(
       "div",
       { class: "row between top-border" },
@@ -807,6 +864,7 @@ function tirageEditor(tr: Tirage): HTMLElement {
             type: "button",
             onclick: () => {
               cfg.tirages = cfg.tirages.filter((x) => x.id !== tr.id);
+              removeFromGroups({ kind: "tirage", id: tr.id });
               cfg.triggers.forEach((x) => (x.gestures = x.gestures.filter((g) => !(g.action.type === "playTirage" && g.action.tirageId === tr.id))));
               selTirage = null;
               persist();
@@ -816,6 +874,202 @@ function tirageEditor(tr: Tirage): HTMLElement {
         ),
         h("button", { class: "btn primary", type: "button", onclick: () => invoke("play_tirage", { id: tr.id }) }, "▶ ", t("tirages.draw")),
       ),
+    ),
+  );
+}
+
+// ---------- Groupes ----------
+
+let dragGroup: number | null = null;
+let dragItem: number | null = null;
+
+function itemName(it: ItemRef): string {
+  return it.kind === "sound" ? cfg.sounds.find((x) => x.id === it.id)?.name ?? "?" : cfg.tirages.find((x) => x.id === it.id)?.name ?? "?";
+}
+
+function groupsPage(): HTMLElement {
+  const gs = groups();
+  const g = gs.find((x) => x.id === selGroup) ?? gs[0] ?? null;
+  selGroup = g?.id ?? null;
+  return h(
+    "div",
+    { class: "split" },
+    h(
+      "section",
+      { class: "list" },
+      h(
+        "div",
+        { class: "list-head" },
+        h("h2", {}, t("tab.groups")),
+        h(
+          "button",
+          {
+            class: "btn primary",
+            type: "button",
+            onclick: () => {
+              const n: Group = { id: newId(), name: t("groups.newName", { n: gs.length + 1 }), active: gs.length === 0, items: [] };
+              cfg.groups = [...gs, n];
+              selGroup = n.id;
+              persist();
+            },
+          },
+          "+ ",
+          t("common.new"),
+        ),
+      ),
+      h("p", { class: "muted small" }, t("groups.explain")),
+      gs.map((x, i) =>
+        h(
+          "div",
+          {
+            class: `card group-card${x.id === g?.id ? " selected" : ""}`,
+            ondragover: (e: DragEvent) => e.preventDefault(),
+            ondrop: (e: DragEvent) => {
+              e.preventDefault();
+              if (dragGroup === null || dragGroup === i) return;
+              const [m] = gs.splice(dragGroup, 1);
+              gs.splice(i, 0, m);
+              dragGroup = null;
+              persist();
+            },
+          },
+          h(
+            "div",
+            { class: "row" },
+            h(
+              "span",
+              { class: "handle", draggable: "true", title: t("sounds.dragHint"), ondragstart: (e: DragEvent) => ((dragGroup = i), e.dataTransfer?.setData("text/plain", String(i))) },
+              "⠿",
+            ),
+            h("input", {
+              type: "checkbox",
+              checked: x.active,
+              title: t("groups.showInBar"),
+              "aria-label": t("groups.showInBar"),
+              onchange: (e: Event) => ((x.active = (e.target as HTMLInputElement).checked), persist()),
+            }),
+            h(
+              "button",
+              { class: "link-btn", type: "button", onclick: () => ((selGroup = x.id), render()) },
+              h("strong", {}, x.name),
+              h("span", { class: "muted small" }, ` · ${t("groups.count", { n: x.items.length })}`),
+            ),
+          ),
+        ),
+      ),
+    ),
+    g ? groupEditor(g) : h("section", { class: "panel muted" }, t("groups.empty")),
+  );
+}
+
+function groupEditor(g: Group): HTMLElement {
+  const missingSounds = cfg.sounds.filter((s) => !g.items.some((x) => x.kind === "sound" && x.id === s.id));
+  const missingTirages = cfg.tirages.filter((r) => !g.items.some((x) => x.kind === "tirage" && x.id === r.id));
+  return h(
+    "section",
+    { class: "panel" },
+    field(t("common.name"), h("input", { value: g.name, "data-key": `gname-${g.id}`, oninput: (e: Event) => ((g.name = (e.target as HTMLInputElement).value), persist(false)) })),
+    check(t("groups.showInBar"), g.active, (v) => (g.active = v)),
+    h("div", { class: "label" }, t("groups.items")),
+    g.items.length === 0
+      ? h("p", { class: "muted small" }, t("groups.noItems"))
+      : h(
+          "div",
+          { class: "group-items" },
+          g.items.map((it, i) =>
+            h(
+              "div",
+              {
+                class: "group-item",
+                ondragover: (e: DragEvent) => e.preventDefault(),
+                ondrop: (e: DragEvent) => {
+                  e.preventDefault();
+                  if (dragItem === null || dragItem === i) return;
+                  const [m] = g.items.splice(dragItem, 1);
+                  g.items.splice(i, 0, m);
+                  dragItem = null;
+                  persist();
+                },
+              },
+              h("span", { class: "handle", draggable: "true", ondragstart: (e: DragEvent) => ((dragItem = i), e.dataTransfer?.setData("text/plain", String(i))) }, "⠿"),
+              h("span", { class: "kind" }, it.kind === "tirage" ? "⚄" : "♪"),
+              h("span", { class: "grow" }, itemName(it)),
+              h(
+                "button",
+                { class: "icon-btn", type: "button", "aria-label": t("groups.removeFrom", { name: g.name }), onclick: () => (g.items.splice(i, 1), persist()) },
+                "✕",
+              ),
+            ),
+          ),
+        ),
+    h(
+      "div",
+      { class: "row wrap" },
+      h(
+        "select",
+        {
+          "aria-label": t("groups.add"),
+          onchange: (e: Event) => {
+            const v = (e.target as HTMLSelectElement).value;
+            if (!v) return;
+            const [kind, id] = v.split(":") as ["sound" | "tirage", string];
+            g.items.push({ kind, id });
+            persist();
+          },
+        },
+        option("", t("groups.add"), true),
+        missingSounds.length ? h("optgroup", { label: t("tab.sounds") }, missingSounds.map((s) => option(`sound:${s.id}`, s.name, false))) : null,
+        missingTirages.length ? h("optgroup", { label: t("tab.tirages") }, missingTirages.map((r) => option(`tirage:${r.id}`, r.name, false))) : null,
+      ),
+      h("div", { class: "spacer" }),
+      h(
+        "button",
+        {
+          class: "btn danger",
+          type: "button",
+          onclick: () => {
+            cfg.groups = groups().filter((x) => x.id !== g.id);
+            cfg.triggers.forEach((tr) =>
+              tr.gestures.forEach((b) => {
+                const a = b.action;
+                if ((a.type === "playSelected" || a.type === "openBar" || a.type === "barStep") && a.group === g.id) a.group = "";
+              }),
+            );
+            selGroup = null;
+            persist();
+          },
+        },
+        t("common.delete"),
+      ),
+    ),
+  );
+}
+
+// ---------- À propos ----------
+
+function linkBtn(label: string, url: string): HTMLElement {
+  return h("button", { class: "btn outline", type: "button", onclick: () => openUrl(url).catch((e) => flash(String(e), true)) }, label);
+}
+
+function aboutPage(): HTMLElement {
+  return h(
+    "div",
+    { class: "stack" },
+    h("h2", {}, t("tab.about")),
+    h(
+      "section",
+      { class: "panel about" },
+      h("div", { class: "row" }, h("img", { class: "about-logo", src: logoUrl, alt: "" }), h("div", {}, h("h3", { class: "big" }, "StreamBoard Desktop"), h("p", { class: "muted" }, t("about.version", { v: appVersion || "…" })))),
+      h("p", {}, t("about.description")),
+      h("p", { class: "muted small" }, t("about.author")),
+      h(
+        "div",
+        { class: "row wrap" },
+        linkBtn("GitHub", "https://github.com/BKNadir/Streamboard-desktop"),
+        linkBtn(t("about.releases"), "https://github.com/BKNadir/Streamboard-desktop/releases"),
+        h("button", { class: "btn primary", type: "button", onclick: () => openUrl("https://ko-fi.com/bknadir") }, t("about.kofi")),
+      ),
+      h("p", { class: "muted small" }, t("about.tech")),
     ),
   );
 }
@@ -988,6 +1242,13 @@ function settingsPage(): HTMLElement {
       h(
         "section",
         { class: "panel" },
+        h("h3", {}, t("tab.groups")),
+        check(t("settings.perShortcutGroup"), !!s.perShortcutGroup, (v) => (s.perShortcutGroup = v)),
+        h("p", { class: "muted small" }, t("settings.perShortcutGroupNote")),
+      ),
+      h(
+        "section",
+        { class: "panel" },
         h("h3", {}, t("settings.cache")),
         h("code", { class: "path" }, cacheInfo?.dir ?? "…"),
         h("p", {}, cacheInfo ? t("settings.cacheStats", { n: cacheInfo.count, size: formatBytes(cacheInfo.bytes) }) : ""),
@@ -1089,6 +1350,7 @@ async function boot(): Promise<void> {
   cfg = await ready<Config>("get_config");
   setLanguage(cfg.settings.language);
   render();
+  appVersion = await getVersion().catch(() => "");
   devices = await invoke("list_audio_devices");
   await refreshCache();
   await listen<InputSpec>("capture-result", (e) => onCaptured(e.payload));

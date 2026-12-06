@@ -74,7 +74,7 @@ function render(p: BarPayload): void {
             "div",
             { class: `item${offset === 0 ? " sel" : ""}`, style: `opacity:${offset === 0 ? 1 : Math.max(0.3, 1 - Math.abs(offset) * 0.22)}` },
             h("span", { class: "code" }, view.items[index].code),
-            h("span", { class: "name" }, view.items[index].name),
+            h("span", { class: "name" }, `${view.items[index].kind === "tirage" ? "⚄ " : ""}${view.items[index].name}`),
           ),
         );
 
@@ -94,7 +94,7 @@ function render(p: BarPayload): void {
     bar.position === "floating"
       ? [
           h("img", { class: "logo", src: logoUrl, alt: "" }),
-          h("div", { class: "brand" }, h("strong", {}, "StreamBoard"), h("span", { class: "muted" }, view.group || t("common.allSounds"))),
+          h("div", { class: "brand" }, h("strong", {}, "StreamBoard"), h("span", { class: "muted" }, view.label || t("groups.selected"))),
         ]
       : [];
   const barEl = h(
@@ -168,7 +168,7 @@ function floatingCard(p: BarPayload, slide: string): HTMLElement {
             "div",
             { class: `row${offset === 0 ? " sel" : ""}`, style: `opacity:${offset === 0 ? 1 : Math.max(0.3, 1 - Math.abs(offset) * 0.22)}` },
             h("span", { class: "code" }, view.items[index].code),
-            h("span", { class: "name" }, view.items[index].name),
+            h("span", { class: "name" }, `${view.items[index].kind === "tirage" ? "⚄ " : ""}${view.items[index].name}`),
           ),
         );
   const codeText = view.searching ? view.code.padEnd(2, "_") : "";
@@ -180,7 +180,7 @@ function floatingCard(p: BarPayload, slide: string): HTMLElement {
       { class: "card-head" },
       h("img", { class: "logo", src: logoUrl, alt: "" }),
       h("strong", {}, "StreamBoard"),
-      h("span", { class: "muted" }, `· ${view.group || t("common.allSounds")}`),
+      h("span", { class: "muted" }, `· ${view.label || t("groups.selected")}`),
     ),
     h(
       "div",

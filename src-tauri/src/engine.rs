@@ -1,7 +1,7 @@
 //! Le moteur : relie les entrées (hooks), les gestes, la barre de sélection
 //! et les actions (jouer un son, un tirage…). Il tourne sur son propre thread.
 
-use crate::config::{Action, Config, Gesture, InputSpec, MouseButton, Sound, Trigger};
+use crate::config::{Action, Config, Gesture, InputSpec, ItemRef, MouseButton, Sound, Trigger};
 use crate::gesture::{GestureEngine, Out, Profile, Timing, WheelBurst};
 use crate::input::{self, vk, BlockState, MainInput, RawEvent, RawKind};
 use rand::seq::SliceRandom;
@@ -36,12 +36,17 @@ pub trait Host {
     fn stop_all(&self);
     /// Quitte le placement de la barre sans enregistrer.
     fn end_move_mode(&self);
+    /// La sélection de groupes a changé (identifiants des groupes sélectionnés).
+    fn groups_changed(&self, active: Vec<String>);
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct BarItem {
+    /// Clé de l'élément : « s:<id> » (son) ou « t:<id> » (tirage).
     pub id: String,
+    /// « sound » ou « tirage ».
+    pub kind: String,
     pub name: String,
     pub code: String,
 }
@@ -50,7 +55,10 @@ pub struct BarItem {
 #[serde(rename_all = "camelCase")]
 pub struct BarView {
     pub open: bool,
+    /// Cible : "" = groupes sélectionnés, sinon l'identifiant d'un groupe.
     pub group: String,
+    /// Nom affiché (noms des groupes).
+    pub label: String,
     pub items: Vec<BarItem>,
     pub sel: usize,
     pub searching: bool,
@@ -443,7 +451,13 @@ impl<H: Host> Engine<H> {
         }
     }
 
-    fn run_action(&mut self, action: Action, now: Instant) {
+    fn run_action(&mut self, mut action: Action, now: Instant) {
+        // sans « groupe précis par raccourci », la barre suit toujours la sélection
+        if !self.cfg.settings.per_shortcut_group {
+            if let Action::PlaySelected { group } | Action::OpenBar { group } | Action::BarStep { group, .. } = &mut action {
+                group.clear();
+            }
+        }
         match action {
             Action::OpenBar { group } => {
                 if self.bar.view.open {
@@ -469,15 +483,48 @@ impl<H: Host> Engine<H> {
                 } else {
                     None
                 }
-                .or_else(|| self.selected.get(&group).cloned())
-                .or_else(|| self.cfg.bar_sounds(&group).first().map(|s| s.id.clone()));
+                .or_else(|| {
+                    // le dernier choix, s'il est encore dans la barre ; sinon le premier élément
+                    let entries = self.cfg.hud_entries(&group);
+                    let last = self.selected.get(&group);
+                    entries
+                        .iter()
+                        .find(|e| Some(&e.item.key()) == last)
+                        .or(entries.first())
+                        .map(|e| e.item.key())
+                });
                 if self.bar.view.open {
                     self.remember_selection();
                     self.close_bar();
                 }
-                if let Some(id) = id {
-                    self.play_id(&id);
+                if let Some(key) = id {
+                    self.play_key(&key);
                 }
+            }
+            Action::NextGroup | Action::PrevGroup => {
+                if self.cfg.groups.is_empty() {
+                    return;
+                }
+                let forward = matches!(action, Action::NextGroup);
+                let n = self.cfg.groups.len();
+                let active: Vec<usize> = (0..n).filter(|&i| self.cfg.groups[i].active).collect();
+                let target = match active.as_slice() {
+                    [one] if forward => (one + 1) % n,
+                    [one] => (one + n - 1) % n,
+                    [] => 0,
+                    many => many[0],
+                };
+                for (i, g) in self.cfg.groups.iter_mut().enumerate() {
+                    g.active = i == target;
+                }
+                let ids = vec![self.cfg.groups[target].id.clone()];
+                log::debug!("groupe sélectionné : {}", self.cfg.groups[target].name);
+                self.host.groups_changed(ids);
+                // on montre le nouveau groupe dans la barre
+                if self.bar.view.open {
+                    self.close_bar();
+                }
+                self.open_bar("", now);
             }
             Action::PlaySound { sound_id } => self.play_id(&sound_id),
             Action::PlayTirage { tirage_id } => self.play_tirage(&tirage_id),
@@ -489,13 +536,22 @@ impl<H: Host> Engine<H> {
         log::debug!("ouverture de la barre (groupe « {group} »)");
         let items: Vec<BarItem> = self
             .cfg
-            .bar_sounds(group)
-            .iter()
+            .hud_entries(group)
+            .into_iter()
             .enumerate()
-            .map(|(i, s)| BarItem { id: s.id.clone(), name: s.name.clone(), code: format!("{:02}", i + 1) })
+            .map(|(i, e)| BarItem {
+                id: e.item.key(),
+                kind: match e.item {
+                    ItemRef::Sound(_) => "sound".into(),
+                    ItemRef::Tirage(_) => "tirage".into(),
+                },
+                name: e.name,
+                code: format!("{:02}", i + 1),
+            })
             .collect();
         let sel = self.selected.get(group).and_then(|id| items.iter().position(|it| &it.id == id)).unwrap_or(0);
         self.bar.open(group, items, sel, now);
+        self.bar.view.label = self.cfg.hud_label(group);
         self.block.bar_open.store(true, Ordering::Relaxed);
         self.host.bar(&self.bar.view);
     }
@@ -513,6 +569,15 @@ impl<H: Host> Engine<H> {
         self.bar.close();
         self.block.bar_open.store(false, Ordering::Relaxed);
         self.host.bar(&self.bar.view);
+    }
+
+    /// Joue un élément de la barre (« s:<id> » ou « t:<id> »).
+    fn play_key(&mut self, key: &str) {
+        match key.split_once(':') {
+            Some(("t", id)) => self.play_tirage(id),
+            Some(("s", id)) => self.play_id(id),
+            _ => self.play_id(key),
+        }
     }
 
     fn play_id(&self, id: &str) {
@@ -563,6 +628,7 @@ mod tests {
         }
         fn stop_all(&self) {}
         fn end_move_mode(&self) {}
+        fn groups_changed(&self, _: Vec<String>) {}
     }
 
     fn sound(id: &str) -> Sound {
@@ -578,6 +644,12 @@ mod tests {
 
     fn setup() -> (Engine<TestHost>, TestHost, Arc<BlockState>) {
         let mut cfg = Config { sounds: (1..=12).map(|i| sound(&format!("s{i}"))).collect(), ..Default::default() };
+        cfg.groups.push(Group {
+            id: "Fun".into(),
+            name: "Fun".into(),
+            active: true,
+            items: cfg.sounds.iter().map(|s| ItemRef::Sound(s.id.clone())).collect(),
+        });
         cfg.triggers.push(Trigger {
             id: "x2".into(),
             input: InputSpec::Mouse { button: MouseButton::X2, mods: Mods::default() },
@@ -727,6 +799,25 @@ mod tests {
         e.handle(Msg::LocalInput(m(RawKind::Down(X2))), t);
         e.handle(Msg::LocalInput(m(RawKind::Up(X2))), t);
         assert_eq!(host.0.borrow().played, vec!["s1", "s1"]);
+    }
+
+    #[test]
+    fn tirage_in_bar_plays_a_random_sound_and_next_group_switches() {
+        let (mut e, host, _b) = setup();
+        let mut cfg = e.cfg.clone();
+        cfg.tirages.push(Tirage { id: "r".into(), name: "Rires".into(), sound_ids: vec!["s3".into()], no_repeat: true });
+        cfg.groups.push(Group { id: "G2".into(), name: "Deux".into(), active: false, items: vec![ItemRef::Tirage("r".into())] });
+        e.set_config(cfg);
+        let t = Instant::now();
+        e.run_action(Action::NextGroup, t);
+        assert!(e.bar.view.open);
+        assert_eq!(e.bar.view.label, "Deux");
+        assert_eq!(e.bar.view.items[0].kind, "tirage");
+        e.run_action(Action::PlaySelected { group: String::new() }, t);
+        assert_eq!(host.0.borrow().played, vec!["s3"]);
+        // groupe suivant : on revient au premier
+        e.run_action(Action::NextGroup, t);
+        assert_eq!(e.bar.view.label, "Fun");
     }
 
     #[test]

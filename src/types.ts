@@ -26,7 +26,9 @@ export type Action =
   | { type: "playSound"; soundId: string }
   | { type: "playTirage"; tirageId: string }
   | { type: "stopAll" }
-  | { type: "barStep"; group: string; forward: boolean };
+  | { type: "barStep"; group: string; forward: boolean }
+  | { type: "nextGroup" }
+  | { type: "prevGroup" };
 
 export interface GestureBinding {
   gesture: Gesture;
@@ -49,7 +51,6 @@ export type SoundSource =
 export interface Sound {
   id: string;
   name: string;
-  group: string;
   source: SoundSource;
   volume: number;
   mode: PlayMode;
@@ -92,6 +93,22 @@ export interface Settings {
     volumeMic: number;
   };
   cacheDir?: string | null;
+  /** Un groupe précis peut être choisi par raccourci (sinon : groupes sélectionnés). */
+  perShortcutGroup: boolean;
+}
+
+/** Élément d'un groupe : un son ou un tirage. */
+export interface ItemRef {
+  kind: "sound" | "tirage";
+  id: string;
+}
+
+export interface Group {
+  id: string;
+  name: string;
+  /** Sélectionné : affiché dans la barre. */
+  active: boolean;
+  items: ItemRef[];
 }
 
 export interface Config {
@@ -100,10 +117,12 @@ export interface Config {
   sounds: Sound[];
   triggers: Trigger[];
   tirages: Tirage[];
+  groups: Group[];
 }
 
 export interface BarItem {
   id: string;
+  kind: "sound" | "tirage";
   name: string;
   code: string;
 }
@@ -111,6 +130,7 @@ export interface BarItem {
 export interface BarView {
   open: boolean;
   group: string;
+  label: string;
   items: BarItem[];
   sel: number;
   searching: boolean;

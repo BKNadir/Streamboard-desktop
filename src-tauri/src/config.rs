@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-pub const CONFIG_VERSION: u32 = 2;
+pub const CONFIG_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -16,6 +16,8 @@ pub struct Config {
     pub sounds: Vec<Sound>,
     pub triggers: Vec<Trigger>,
     pub tirages: Vec<Tirage>,
+    /// Groupes, dans l'ordre : ils décident de ce que la barre affiche.
+    pub groups: Vec<Group>,
 }
 
 impl Default for Config {
@@ -26,6 +28,7 @@ impl Default for Config {
             sounds: Vec::new(),
             triggers: Vec::new(),
             tirages: Vec::new(),
+            groups: Vec::new(),
         }
     }
 }
@@ -46,6 +49,9 @@ pub struct Settings {
     pub audio: AudioSettings,
     /// Dossier de cache des sons téléchargés ; `None` = dossier temporaire.
     pub cache_dir: Option<String>,
+    /// Raccourcis de barre : un groupe précis peut être choisi par raccourci
+    /// (sinon ils utilisent toujours les groupes sélectionnés).
+    pub per_shortcut_group: bool,
 }
 
 impl Default for Settings {
@@ -61,6 +67,7 @@ impl Default for Settings {
             bar: BarSettings::default(),
             audio: AudioSettings::default(),
             cache_dir: None,
+            per_shortcut_group: false,
         }
     }
 }
@@ -197,7 +204,8 @@ impl Default for AudioSettings {
 pub struct Sound {
     pub id: String,
     pub name: String,
-    #[serde(default)]
+    /// Ancien champ « groupe » (≤ 0.1.0) : lu une fois pour la migration, plus écrit.
+    #[serde(default, skip_serializing)]
     pub group: String,
     pub source: SoundSource,
     #[serde(default = "one")]
@@ -321,6 +329,53 @@ pub enum Action {
     /// Pratique pour une molette de clavier (ex. Keychron mappée sur F17/F18).
     #[serde(rename_all = "camelCase")]
     BarStep { group: String, forward: bool },
+    /// Sélectionne le groupe suivant (un seul groupe sélectionné).
+    NextGroup,
+    /// Sélectionne le groupe précédent.
+    PrevGroup,
+}
+
+/// Un élément d'un groupe : un son ou un tirage.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
+pub enum ItemRef {
+    Sound(String),
+    Tirage(String),
+}
+
+impl ItemRef {
+    /// Clé unique (« s:id » / « t:id »), utilisée par la barre.
+    pub fn key(&self) -> String {
+        match self {
+            ItemRef::Sound(id) => format!("s:{id}"),
+            ItemRef::Tirage(id) => format!("t:{id}"),
+        }
+    }
+}
+
+/// Un groupe de sons et de tirages, dans l'ordre choisi.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+    /// Sélectionné : affiché dans la barre.
+    #[serde(default)]
+    pub active: bool,
+    #[serde(default)]
+    pub items: Vec<ItemRef>,
+}
+
+/// Un élément prêt à afficher dans la barre.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HudEntry {
+    pub item: ItemRef,
+    pub name: String,
+}
+
+pub fn new_id() -> String {
+    use rand::Rng;
+    format!("{:08x}", rand::thread_rng().gen::<u32>())
 }
 
 /// Une liste de sons : chaque lecture tire un son au hasard.
@@ -371,12 +426,70 @@ impl Config {
                 self.settings.multi_click_ms = 400;
             }
         }
+        if self.version < 3 && self.groups.is_empty() {
+            // l'ancien texte « groupe » de chaque son devient un vrai groupe, sélectionné
+            for s in &self.sounds {
+                if s.group.is_empty() {
+                    continue;
+                }
+                match self.groups.iter_mut().find(|g| g.name == s.group) {
+                    Some(g) => g.items.push(ItemRef::Sound(s.id.clone())),
+                    None => self.groups.push(Group {
+                        id: new_id(),
+                        name: s.group.clone(),
+                        active: true,
+                        items: vec![ItemRef::Sound(s.id.clone())],
+                    }),
+                }
+            }
+            // les raccourcis visaient un groupe par son nom : on passe à l'identifiant
+            let by_name: std::collections::HashMap<String, String> =
+                self.groups.iter().map(|g| (g.name.clone(), g.id.clone())).collect();
+            for t in &mut self.triggers {
+                for g in &mut t.gestures {
+                    if let Action::PlaySelected { group } | Action::OpenBar { group } | Action::BarStep { group, .. } = &mut g.action {
+                        if let Some(id) = by_name.get(group.as_str()) {
+                            *group = id.clone();
+                        }
+                    }
+                }
+            }
+        }
+        for s in &mut self.sounds {
+            s.group.clear();
+        }
         self.version = CONFIG_VERSION;
     }
 
-    /// Sons visibles dans la barre pour un groupe ("" = tous), dans l'ordre.
-    pub fn bar_sounds(&self, group: &str) -> Vec<&Sound> {
-        self.sounds.iter().filter(|s| group.is_empty() || s.group == group).collect()
+    fn entry(&self, item: &ItemRef) -> Option<HudEntry> {
+        let name = match item {
+            ItemRef::Sound(id) => self.sounds.iter().find(|s| &s.id == id)?.name.clone(),
+            ItemRef::Tirage(id) => self.tirages.iter().find(|t| &t.id == id)?.name.clone(),
+        };
+        Some(HudEntry { item: item.clone(), name })
+    }
+
+    /// Contenu de la barre. `group` vide = les groupes sélectionnés, dans l'ordre
+    /// des groupes ; un élément présent dans plusieurs groupes n'apparaît qu'une
+    /// fois, à sa place dans le premier. Sinon : le groupe donné (par identifiant).
+    pub fn hud_entries(&self, group: &str) -> Vec<HudEntry> {
+        let mut seen = std::collections::HashSet::new();
+        self.groups
+            .iter()
+            .filter(|g| if group.is_empty() { g.active } else { g.id == group })
+            .flat_map(|g| g.items.iter())
+            .filter(|it| seen.insert((*it).clone()))
+            .filter_map(|it| self.entry(it))
+            .collect()
+    }
+
+    /// Nom affiché pour la cible d'une action de barre.
+    pub fn hud_label(&self, group: &str) -> String {
+        if group.is_empty() {
+            self.groups.iter().filter(|g| g.active).map(|g| g.name.as_str()).collect::<Vec<_>>().join(" + ")
+        } else {
+            self.groups.iter().find(|g| g.id == group).map(|g| g.name.clone()).unwrap_or_default()
+        }
     }
 
     pub fn cache_dir(&self) -> PathBuf {
@@ -397,7 +510,7 @@ mod tests {
         c.sounds.push(Sound {
             id: "s1".into(),
             name: "Airhorn".into(),
-            group: "Fun".into(),
+            group: String::new(),
             source: SoundSource::Url { url: "https://exemple.com/a.mp3".into() },
             volume: 0.8,
             mode: PlayMode::Restart,
@@ -419,6 +532,58 @@ mod tests {
         assert!(text.contains("\"output\":{\"use\":\"default\"}"));
         let back: Config = serde_json::from_str(&text).unwrap();
         assert_eq!(c, back);
+    }
+
+    fn snd(id: &str, group: &str) -> Sound {
+        Sound {
+            id: id.into(),
+            name: id.into(),
+            group: group.into(),
+            source: SoundSource::File { path: "x.mp3".into() },
+            volume: 1.0,
+            mode: PlayMode::Restart,
+        }
+    }
+
+    #[test]
+    fn old_text_groups_become_real_groups() {
+        let mut c = Config {
+            version: 2,
+            sounds: vec![snd("a", "japanes"), snd("b", "fun"), snd("c", "japanes"), snd("d", "")],
+            ..Default::default()
+        };
+        c.triggers.push(Trigger {
+            id: "t".into(),
+            input: InputSpec::Key { vk: 0x80, mods: Mods::default() },
+            block: true,
+            gestures: vec![GestureBinding { gesture: Gesture::Long, action: Action::OpenBar { group: "fun".into() } }],
+            wheel: None,
+        });
+        c.migrate();
+        assert_eq!(c.groups.len(), 2);
+        assert_eq!(c.groups[0].name, "japanes");
+        assert!(c.groups.iter().all(|g| g.active));
+        assert_eq!(c.groups[0].items, vec![ItemRef::Sound("a".into()), ItemRef::Sound("c".into())]);
+        let fun = c.groups[1].id.clone();
+        assert_eq!(c.triggers[0].gestures[0].action, Action::OpenBar { group: fun });
+        assert!(c.sounds.iter().all(|s| s.group.is_empty()));
+        assert!(!serde_json::to_string(&c).unwrap().contains("\"group\":\"japanes\""));
+    }
+
+    #[test]
+    fn hud_shows_selected_groups_in_order_without_duplicates() {
+        let mut c = Config { sounds: vec![snd("a", ""), snd("b", ""), snd("c", ""), snd("d", "")], ..Default::default() };
+        c.tirages.push(Tirage { id: "r".into(), name: "Rires".into(), sound_ids: vec![], no_repeat: true });
+        let g = |id: &str, active: bool, items: Vec<ItemRef>| Group { id: id.into(), name: id.into(), active, items };
+        c.groups = vec![
+            g("g1", true, vec![ItemRef::Sound("b".into()), ItemRef::Tirage("r".into())]),
+            g("g2", false, vec![ItemRef::Sound("d".into())]),
+            g("g3", true, vec![ItemRef::Sound("a".into()), ItemRef::Sound("b".into()), ItemRef::Sound("gone".into())]),
+        ];
+        let names: Vec<String> = c.hud_entries("").into_iter().map(|e| e.name).collect();
+        assert_eq!(names, vec!["b", "Rires", "a"]);
+        assert_eq!(c.hud_entries("g2").len(), 1);
+        assert_eq!(c.hud_label(""), "g1 + g3");
     }
 
     #[test]
