@@ -83,8 +83,18 @@ pub enum BarResult {
 
 impl Bar {
     pub fn open(&mut self, group: &str, items: Vec<BarItem>, sel: usize, now: Instant) {
-        let sel = if items.is_empty() { 0 } else { sel.min(items.len() - 1) };
-        self.view = BarView { open: true, group: group.into(), items, sel, ..BarView::default() };
+        let sel = if items.is_empty() {
+            0
+        } else {
+            sel.min(items.len() - 1)
+        };
+        self.view = BarView {
+            open: true,
+            group: group.into(),
+            items,
+            sel,
+            ..BarView::default()
+        };
         self.last_activity = Some(now);
     }
 
@@ -106,7 +116,11 @@ impl Bar {
         if n == 0 {
             return BarResult::Ignored;
         }
-        self.view.sel = if forward { (self.view.sel + 1) % n } else { (self.view.sel + n - 1) % n };
+        self.view.sel = if forward {
+            (self.view.sel + 1) % n
+        } else {
+            (self.view.sel + n - 1) % n
+        };
         self.touch(now)
     }
 
@@ -166,7 +180,10 @@ impl Bar {
 }
 
 fn profile(t: &Trigger) -> Profile {
-    let mut p = Profile { max_clicks: 1, has_long: false };
+    let mut p = Profile {
+        max_clicks: 1,
+        has_long: false,
+    };
     for g in &t.gestures {
         match g.gesture {
             Gesture::Single => {}
@@ -254,7 +271,9 @@ impl<H: Host> Engine<H> {
 
     fn next_deadline(&self) -> Option<Instant> {
         let triggers = &self.cfg.triggers;
-        let g = self.gestures.next_deadline(|i| triggers.get(i).map(profile).unwrap_or_default());
+        let g = self
+            .gestures
+            .next_deadline(|i| triggers.get(i).map(profile).unwrap_or_default());
         let auto = self.cfg.settings.bar.auto_close_ms;
         let b = match (self.bar.view.open, self.bar.last_activity) {
             (true, Some(t)) if auto > 0 => Some(t + Duration::from_millis(auto)),
@@ -268,7 +287,9 @@ impl<H: Host> Engine<H> {
 
     pub fn tick(&mut self, now: Instant) {
         let triggers = self.cfg.triggers.clone();
-        let outs = self.gestures.tick(now, |i| triggers.get(i).map(profile).unwrap_or_default());
+        let outs = self
+            .gestures
+            .tick(now, |i| triggers.get(i).map(profile).unwrap_or_default());
         self.apply(outs);
         let auto = self.cfg.settings.bar.auto_close_ms;
         if let (true, Some(t)) = (self.bar.view.open, self.bar.last_activity) {
@@ -313,10 +334,18 @@ impl<H: Host> Engine<H> {
     fn first_seen(&mut self, ev: RawEvent, from_hook: bool) -> bool {
         const WINDOW: Duration = Duration::from_millis(150);
         let now = Instant::now();
-        while self.recent.front().is_some_and(|(_, t, _)| now.duration_since(*t) > WINDOW) {
+        while self
+            .recent
+            .front()
+            .is_some_and(|(_, t, _)| now.duration_since(*t) > WINDOW)
+        {
             self.recent.pop_front();
         }
-        if let Some(pos) = self.recent.iter().position(|(k, _, h)| *k == ev.kind && *h != from_hook) {
+        if let Some(pos) = self
+            .recent
+            .iter()
+            .position(|(k, _, h)| *k == ev.kind && *h != from_hook)
+        {
             self.recent.remove(pos);
             return false;
         }
@@ -326,15 +355,23 @@ impl<H: Host> Engine<H> {
 
     fn input(&mut self, ev: RawEvent) {
         let now = ev.at;
-        if self.block.move_mode.load(Ordering::Relaxed) && ev.kind == RawKind::Down(MainInput::Key(vk::ESCAPE)) {
+        if self.block.move_mode.load(Ordering::Relaxed)
+            && ev.kind == RawKind::Down(MainInput::Key(vk::ESCAPE))
+        {
             self.host.end_move_mode();
             return;
         }
         if self.block.capture.load(Ordering::Relaxed) {
             let spec = match ev.kind {
-                RawKind::Down(MainInput::Key(k)) if !vk::is_modifier(k) => Some(InputSpec::Key { vk: k, mods: ev.mods }),
+                RawKind::Down(MainInput::Key(k)) if !vk::is_modifier(k) => Some(InputSpec::Key {
+                    vk: k,
+                    mods: ev.mods,
+                }),
                 RawKind::Down(MainInput::Mouse(b)) if b != MouseButton::Left => {
-                    Some(InputSpec::Mouse { button: b, mods: ev.mods })
+                    Some(InputSpec::Mouse {
+                        button: b,
+                        mods: ev.mods,
+                    })
                 }
                 RawKind::Wheel { up } => Some(InputSpec::Wheel { up, mods: ev.mods }),
                 _ => None,
@@ -358,7 +395,13 @@ impl<H: Host> Engine<H> {
                     (None, vk::LEFT) => Some(self.bar.step(false, now)),
                     _ => None,
                 },
-                RawKind::Up(MainInput::Key(k)) if vk::digit(k).is_some() || matches!(k, vk::BACK | vk::ESCAPE | vk::RETURN | vk::RIGHT | vk::LEFT) => {
+                RawKind::Up(MainInput::Key(k))
+                    if vk::digit(k).is_some()
+                        || matches!(
+                            k,
+                            vk::BACK | vk::ESCAPE | vk::RETURN | vk::RIGHT | vk::LEFT
+                        ) =>
+                {
                     Some(BarResult::Ignored)
                 }
                 _ => None,
@@ -386,7 +429,12 @@ impl<H: Host> Engine<H> {
                 });
                 if idx.is_none() {
                     // diagnostic : bonne touche mais pas les mêmes modificateurs
-                    if let Some(t) = self.cfg.triggers.iter().find(|t| input::main_of(&t.input) == Some(m)) {
+                    if let Some(t) = self
+                        .cfg
+                        .triggers
+                        .iter()
+                        .find(|t| input::main_of(&t.input) == Some(m))
+                    {
                         log::debug!(
                             "touche du raccourci « {} » reçue avec d'autres modificateurs ({:?} au lieu de {:?})",
                             t.id,
@@ -418,10 +466,23 @@ impl<H: Host> Engine<H> {
                     .map(|(i, _)| i)
                     .collect();
                 for i in hits {
-                    let spec = self.cfg.triggers[i].wheel.unwrap_or(crate::config::WheelSpec { notches: 1, window_ms: 500 });
-                    let fired = self.wheel.entry(i).or_default().notch(now, spec.notches, Duration::from_millis(spec.window_ms));
+                    let spec = self.cfg.triggers[i]
+                        .wheel
+                        .unwrap_or(crate::config::WheelSpec {
+                            notches: 1,
+                            window_ms: 500,
+                        });
+                    let fired = self.wheel.entry(i).or_default().notch(
+                        now,
+                        spec.notches,
+                        Duration::from_millis(spec.window_ms),
+                    );
                     if fired {
-                        if let Some(a) = self.cfg.triggers[i].gestures.first().map(|g| g.action.clone()) {
+                        if let Some(a) = self.cfg.triggers[i]
+                            .gestures
+                            .first()
+                            .map(|g| g.action.clone())
+                        {
                             self.run_action(a, now);
                         }
                     }
@@ -454,7 +515,10 @@ impl<H: Host> Engine<H> {
     fn run_action(&mut self, mut action: Action, now: Instant) {
         // sans « groupe précis par raccourci », la barre suit toujours la sélection
         if !self.cfg.settings.per_shortcut_group {
-            if let Action::PlaySelected { group } | Action::OpenBar { group } | Action::BarStep { group, .. } = &mut action {
+            if let Action::PlaySelected { group }
+            | Action::OpenBar { group }
+            | Action::BarStep { group, .. } = &mut action
+            {
                 group.clear();
             }
         }
@@ -549,7 +613,11 @@ impl<H: Host> Engine<H> {
                 code: format!("{:02}", i + 1),
             })
             .collect();
-        let sel = self.selected.get(group).and_then(|id| items.iter().position(|it| &it.id == id)).unwrap_or(0);
+        let sel = self
+            .selected
+            .get(group)
+            .and_then(|id| items.iter().position(|it| &it.id == id))
+            .unwrap_or(0);
         self.bar.open(group, items, sel, now);
         self.bar.view.label = self.cfg.hud_label(group);
         self.block.bar_open.store(true, Ordering::Relaxed);
@@ -558,7 +626,8 @@ impl<H: Host> Engine<H> {
 
     fn remember_selection(&mut self) {
         if let Some(id) = self.bar.selected_id() {
-            self.selected.insert(self.bar.view.group.clone(), id.to_string());
+            self.selected
+                .insert(self.bar.view.group.clone(), id.to_string());
         }
     }
 
@@ -587,9 +656,14 @@ impl<H: Host> Engine<H> {
     }
 
     fn play_tirage(&mut self, id: &str) {
-        let Some(t) = self.cfg.tirages.iter().find(|t| t.id == id) else { return };
-        let mut pool: Vec<&String> =
-            t.sound_ids.iter().filter(|sid| self.cfg.sounds.iter().any(|s| &&s.id == sid)).collect();
+        let Some(t) = self.cfg.tirages.iter().find(|t| t.id == id) else {
+            return;
+        };
+        let mut pool: Vec<&String> = t
+            .sound_ids
+            .iter()
+            .filter(|sid| self.cfg.sounds.iter().any(|s| &&s.id == sid))
+            .collect();
         if t.no_repeat && pool.len() > 1 {
             if let Some(last) = self.last_tirage.get(id) {
                 pool.retain(|s| *s != last);
@@ -636,27 +710,51 @@ mod tests {
             id: id.into(),
             name: id.into(),
             group: "Fun".into(),
-            source: SoundSource::File { path: format!("{id}.mp3") },
+            source: SoundSource::File {
+                path: format!("{id}.mp3"),
+            },
             volume: 1.0,
             mode: PlayMode::Restart,
+            created_at: None,
+            updated_at: None,
         }
     }
 
     fn setup() -> (Engine<TestHost>, TestHost, Arc<BlockState>) {
-        let mut cfg = Config { sounds: (1..=12).map(|i| sound(&format!("s{i}"))).collect(), ..Default::default() };
+        let mut cfg = Config {
+            sounds: (1..=12).map(|i| sound(&format!("s{i}"))).collect(),
+            ..Default::default()
+        };
         cfg.groups.push(Group {
             id: "Fun".into(),
             name: "Fun".into(),
             active: true,
-            items: cfg.sounds.iter().map(|s| ItemRef::Sound(s.id.clone())).collect(),
+            items: cfg
+                .sounds
+                .iter()
+                .map(|s| ItemRef::Sound(s.id.clone()))
+                .collect(),
         });
         cfg.triggers.push(Trigger {
             id: "x2".into(),
-            input: InputSpec::Mouse { button: MouseButton::X2, mods: Mods::default() },
+            input: InputSpec::Mouse {
+                button: MouseButton::X2,
+                mods: Mods::default(),
+            },
             block: true,
             gestures: vec![
-                GestureBinding { gesture: Gesture::Single, action: Action::PlaySelected { group: "Fun".into() } },
-                GestureBinding { gesture: Gesture::Long, action: Action::OpenBar { group: "Fun".into() } },
+                GestureBinding {
+                    gesture: Gesture::Single,
+                    action: Action::PlaySelected {
+                        group: "Fun".into(),
+                    },
+                },
+                GestureBinding {
+                    gesture: Gesture::Long,
+                    action: Action::OpenBar {
+                        group: "Fun".into(),
+                    },
+                },
             ],
             wheel: None,
         });
@@ -666,7 +764,11 @@ mod tests {
     }
 
     fn ev(kind: RawKind, at: Instant) -> Msg {
-        Msg::Input(RawEvent { kind, mods: Mods::default(), at })
+        Msg::Input(RawEvent {
+            kind,
+            mods: Mods::default(),
+            at,
+        })
     }
     const X2: MainInput = MainInput::Mouse(MouseButton::X2);
 
@@ -719,9 +821,18 @@ mod tests {
         for (vk, forward) in [(0x80u32, false), (0x81u32, true)] {
             cfg.triggers.push(Trigger {
                 id: format!("k{vk}"),
-                input: InputSpec::Key { vk, mods: Mods::default() },
+                input: InputSpec::Key {
+                    vk,
+                    mods: Mods::default(),
+                },
                 block: true,
-                gestures: vec![GestureBinding { gesture: Gesture::Single, action: Action::BarStep { group: "Fun".into(), forward } }],
+                gestures: vec![GestureBinding {
+                    gesture: Gesture::Single,
+                    action: Action::BarStep {
+                        group: "Fun".into(),
+                        forward,
+                    },
+                }],
                 wheel: None,
             });
         }
@@ -749,7 +860,12 @@ mod tests {
     fn double_click_with_single_and_long_bound() {
         let (mut e, host, _b) = setup();
         let mut cfg = e.cfg.clone();
-        cfg.triggers[0].gestures.push(GestureBinding { gesture: Gesture::Double, action: Action::PlaySound { sound_id: "s9".into() } });
+        cfg.triggers[0].gestures.push(GestureBinding {
+            gesture: Gesture::Double,
+            action: Action::PlaySound {
+                sound_id: "s9".into(),
+            },
+        });
         e.set_config(cfg);
         let t = Instant::now();
         let ms = Duration::from_millis;
@@ -782,14 +898,22 @@ mod tests {
         }
         e.handle(ev(RawKind::Up(X2), t + ms(2000)), t);
         e.tick(t + ms(3000));
-        assert!(host.0.borrow().played.is_empty(), "joué : {:?}", host.0.borrow().played);
+        assert!(
+            host.0.borrow().played.is_empty(),
+            "joué : {:?}",
+            host.0.borrow().played
+        );
     }
 
     #[test]
     fn same_event_from_hook_and_window_counts_once() {
         let (mut e, host, _b) = setup();
         let t = Instant::now();
-        let m = |kind| RawEvent { kind, mods: Mods::default(), at: t };
+        let m = |kind| RawEvent {
+            kind,
+            mods: Mods::default(),
+            at: t,
+        };
         e.handle(Msg::Input(m(RawKind::Down(X2))), t);
         e.handle(Msg::LocalInput(m(RawKind::Down(X2))), t);
         e.handle(Msg::LocalInput(m(RawKind::Up(X2))), t);
@@ -805,15 +929,32 @@ mod tests {
     fn tirage_in_bar_plays_a_random_sound_and_next_group_switches() {
         let (mut e, host, _b) = setup();
         let mut cfg = e.cfg.clone();
-        cfg.tirages.push(Tirage { id: "r".into(), name: "Rires".into(), sound_ids: vec!["s3".into()], no_repeat: true });
-        cfg.groups.push(Group { id: "G2".into(), name: "Deux".into(), active: false, items: vec![ItemRef::Tirage("r".into())] });
+        cfg.tirages.push(Tirage {
+            id: "r".into(),
+            name: "Rires".into(),
+            sound_ids: vec!["s3".into()],
+            no_repeat: true,
+            created_at: None,
+            updated_at: None,
+        });
+        cfg.groups.push(Group {
+            id: "G2".into(),
+            name: "Deux".into(),
+            active: false,
+            items: vec![ItemRef::Tirage("r".into())],
+        });
         e.set_config(cfg);
         let t = Instant::now();
         e.run_action(Action::NextGroup, t);
         assert!(e.bar.view.open);
         assert_eq!(e.bar.view.label, "Deux");
         assert_eq!(e.bar.view.items[0].kind, "tirage");
-        e.run_action(Action::PlaySelected { group: String::new() }, t);
+        e.run_action(
+            Action::PlaySelected {
+                group: String::new(),
+            },
+            t,
+        );
         assert_eq!(host.0.borrow().played, vec!["s3"]);
         // groupe suivant : on revient au premier
         e.run_action(Action::NextGroup, t);
@@ -824,7 +965,12 @@ mod tests {
     fn bar_auto_closes() {
         let (mut e, _host, _b) = setup();
         let t = Instant::now();
-        e.run_action(Action::OpenBar { group: "Fun".into() }, t);
+        e.run_action(
+            Action::OpenBar {
+                group: "Fun".into(),
+            },
+            t,
+        );
         e.tick(t + Duration::from_millis(3999));
         assert!(e.bar.view.open);
         e.tick(t + Duration::from_millis(4000));
@@ -835,7 +981,14 @@ mod tests {
     fn tirage_never_repeats_twice_in_a_row() {
         let (mut e, host, _b) = setup();
         let mut cfg = e.cfg.clone();
-        cfg.tirages.push(Tirage { id: "t".into(), name: "T".into(), sound_ids: vec!["s1".into(), "s2".into()], no_repeat: true });
+        cfg.tirages.push(Tirage {
+            id: "t".into(),
+            name: "T".into(),
+            sound_ids: vec!["s1".into(), "s2".into()],
+            no_repeat: true,
+            created_at: None,
+            updated_at: None,
+        });
         e.set_config(cfg);
         for _ in 0..10 {
             e.play_tirage("t");

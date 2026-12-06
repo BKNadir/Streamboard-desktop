@@ -212,6 +212,11 @@ pub struct Sound {
     pub volume: f32,
     #[serde(default)]
     pub mode: PlayMode,
+    /// Date d'ajout et de dernière modification (ms depuis 1970), pour trier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<u64>,
 }
 
 fn one() -> f32 {
@@ -264,9 +269,21 @@ fn yes() -> bool {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum InputSpec {
     /// Touche clavier (code virtuel Windows) + modificateurs.
-    Key { vk: u32, #[serde(default)] mods: Mods },
-    Mouse { button: MouseButton, #[serde(default)] mods: Mods },
-    Wheel { up: bool, #[serde(default)] mods: Mods },
+    Key {
+        vk: u32,
+        #[serde(default)]
+        mods: Mods,
+    },
+    Mouse {
+        button: MouseButton,
+        #[serde(default)]
+        mods: Mods,
+    },
+    Wheel {
+        up: bool,
+        #[serde(default)]
+        mods: Mods,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
@@ -316,19 +333,30 @@ pub struct WheelSpec {
 pub enum Action {
     /// Joue le son sélectionné dans la barre de ce groupe.
     #[serde(rename_all = "camelCase")]
-    PlaySelected { group: String },
+    PlaySelected {
+        group: String,
+    },
     /// Ouvre la barre de sélection sur ce groupe ("" = tous les sons).
     #[serde(rename_all = "camelCase")]
-    OpenBar { group: String },
+    OpenBar {
+        group: String,
+    },
     #[serde(rename_all = "camelCase")]
-    PlaySound { sound_id: String },
+    PlaySound {
+        sound_id: String,
+    },
     #[serde(rename_all = "camelCase")]
-    PlayTirage { tirage_id: String },
+    PlayTirage {
+        tirage_id: String,
+    },
     StopAll,
     /// Barre : titre suivant / précédent (ouvre la barre si elle est fermée).
     /// Pratique pour une molette de clavier (ex. Keychron mappée sur F17/F18).
     #[serde(rename_all = "camelCase")]
-    BarStep { group: String, forward: bool },
+    BarStep {
+        group: String,
+        forward: bool,
+    },
     /// Sélectionne le groupe suivant (un seul groupe sélectionné).
     NextGroup,
     /// Sélectionne le groupe précédent.
@@ -388,6 +416,10 @@ pub struct Tirage {
     pub sound_ids: Vec<String>,
     #[serde(default = "yes")]
     pub no_repeat: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<u64>,
 }
 
 impl Config {
@@ -443,11 +475,17 @@ impl Config {
                 }
             }
             // les raccourcis visaient un groupe par son nom : on passe à l'identifiant
-            let by_name: std::collections::HashMap<String, String> =
-                self.groups.iter().map(|g| (g.name.clone(), g.id.clone())).collect();
+            let by_name: std::collections::HashMap<String, String> = self
+                .groups
+                .iter()
+                .map(|g| (g.name.clone(), g.id.clone()))
+                .collect();
             for t in &mut self.triggers {
                 for g in &mut t.gestures {
-                    if let Action::PlaySelected { group } | Action::OpenBar { group } | Action::BarStep { group, .. } = &mut g.action {
+                    if let Action::PlaySelected { group }
+                    | Action::OpenBar { group }
+                    | Action::BarStep { group, .. } = &mut g.action
+                    {
                         if let Some(id) = by_name.get(group.as_str()) {
                             *group = id.clone();
                         }
@@ -466,7 +504,10 @@ impl Config {
             ItemRef::Sound(id) => self.sounds.iter().find(|s| &s.id == id)?.name.clone(),
             ItemRef::Tirage(id) => self.tirages.iter().find(|t| &t.id == id)?.name.clone(),
         };
-        Some(HudEntry { item: item.clone(), name })
+        Some(HudEntry {
+            item: item.clone(),
+            name,
+        })
     }
 
     /// Contenu de la barre. `group` vide = les groupes sélectionnés, dans l'ordre
@@ -476,7 +517,13 @@ impl Config {
         let mut seen = std::collections::HashSet::new();
         self.groups
             .iter()
-            .filter(|g| if group.is_empty() { g.active } else { g.id == group })
+            .filter(|g| {
+                if group.is_empty() {
+                    g.active
+                } else {
+                    g.id == group
+                }
+            })
             .flat_map(|g| g.items.iter())
             .filter(|it| seen.insert((*it).clone()))
             .filter_map(|it| self.entry(it))
@@ -486,9 +533,18 @@ impl Config {
     /// Nom affiché pour la cible d'une action de barre.
     pub fn hud_label(&self, group: &str) -> String {
         if group.is_empty() {
-            self.groups.iter().filter(|g| g.active).map(|g| g.name.as_str()).collect::<Vec<_>>().join(" + ")
+            self.groups
+                .iter()
+                .filter(|g| g.active)
+                .map(|g| g.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" + ")
         } else {
-            self.groups.iter().find(|g| g.id == group).map(|g| g.name.clone()).unwrap_or_default()
+            self.groups
+                .iter()
+                .find(|g| g.id == group)
+                .map(|g| g.name.clone())
+                .unwrap_or_default()
         }
     }
 
@@ -511,17 +567,34 @@ mod tests {
             id: "s1".into(),
             name: "Airhorn".into(),
             group: String::new(),
-            source: SoundSource::Url { url: "https://exemple.com/a.mp3".into() },
+            source: SoundSource::Url {
+                url: "https://exemple.com/a.mp3".into(),
+            },
             volume: 0.8,
             mode: PlayMode::Restart,
+            created_at: None,
+            updated_at: None,
         });
         c.triggers.push(Trigger {
             id: "t1".into(),
-            input: InputSpec::Mouse { button: MouseButton::X2, mods: Mods::default() },
+            input: InputSpec::Mouse {
+                button: MouseButton::X2,
+                mods: Mods::default(),
+            },
             block: true,
             gestures: vec![
-                GestureBinding { gesture: Gesture::Single, action: Action::PlaySelected { group: "Fun".into() } },
-                GestureBinding { gesture: Gesture::Long, action: Action::OpenBar { group: "Fun".into() } },
+                GestureBinding {
+                    gesture: Gesture::Single,
+                    action: Action::PlaySelected {
+                        group: "Fun".into(),
+                    },
+                },
+                GestureBinding {
+                    gesture: Gesture::Long,
+                    action: Action::OpenBar {
+                        group: "Fun".into(),
+                    },
+                },
             ],
             wheel: None,
         });
@@ -539,9 +612,13 @@ mod tests {
             id: id.into(),
             name: id.into(),
             group: group.into(),
-            source: SoundSource::File { path: "x.mp3".into() },
+            source: SoundSource::File {
+                path: "x.mp3".into(),
+            },
             volume: 1.0,
             mode: PlayMode::Restart,
+            created_at: None,
+            updated_at: None,
         }
     }
 
@@ -549,36 +626,84 @@ mod tests {
     fn old_text_groups_become_real_groups() {
         let mut c = Config {
             version: 2,
-            sounds: vec![snd("a", "japanes"), snd("b", "fun"), snd("c", "japanes"), snd("d", "")],
+            sounds: vec![
+                snd("a", "japanes"),
+                snd("b", "fun"),
+                snd("c", "japanes"),
+                snd("d", ""),
+            ],
             ..Default::default()
         };
         c.triggers.push(Trigger {
             id: "t".into(),
-            input: InputSpec::Key { vk: 0x80, mods: Mods::default() },
+            input: InputSpec::Key {
+                vk: 0x80,
+                mods: Mods::default(),
+            },
             block: true,
-            gestures: vec![GestureBinding { gesture: Gesture::Long, action: Action::OpenBar { group: "fun".into() } }],
+            gestures: vec![GestureBinding {
+                gesture: Gesture::Long,
+                action: Action::OpenBar {
+                    group: "fun".into(),
+                },
+            }],
             wheel: None,
         });
         c.migrate();
         assert_eq!(c.groups.len(), 2);
         assert_eq!(c.groups[0].name, "japanes");
         assert!(c.groups.iter().all(|g| g.active));
-        assert_eq!(c.groups[0].items, vec![ItemRef::Sound("a".into()), ItemRef::Sound("c".into())]);
+        assert_eq!(
+            c.groups[0].items,
+            vec![ItemRef::Sound("a".into()), ItemRef::Sound("c".into())]
+        );
         let fun = c.groups[1].id.clone();
-        assert_eq!(c.triggers[0].gestures[0].action, Action::OpenBar { group: fun });
+        assert_eq!(
+            c.triggers[0].gestures[0].action,
+            Action::OpenBar { group: fun }
+        );
         assert!(c.sounds.iter().all(|s| s.group.is_empty()));
-        assert!(!serde_json::to_string(&c).unwrap().contains("\"group\":\"japanes\""));
+        assert!(!serde_json::to_string(&c)
+            .unwrap()
+            .contains("\"group\":\"japanes\""));
     }
 
     #[test]
     fn hud_shows_selected_groups_in_order_without_duplicates() {
-        let mut c = Config { sounds: vec![snd("a", ""), snd("b", ""), snd("c", ""), snd("d", "")], ..Default::default() };
-        c.tirages.push(Tirage { id: "r".into(), name: "Rires".into(), sound_ids: vec![], no_repeat: true });
-        let g = |id: &str, active: bool, items: Vec<ItemRef>| Group { id: id.into(), name: id.into(), active, items };
+        let mut c = Config {
+            sounds: vec![snd("a", ""), snd("b", ""), snd("c", ""), snd("d", "")],
+            ..Default::default()
+        };
+        c.tirages.push(Tirage {
+            id: "r".into(),
+            name: "Rires".into(),
+            sound_ids: vec![],
+            no_repeat: true,
+            created_at: None,
+            updated_at: None,
+        });
+        let g = |id: &str, active: bool, items: Vec<ItemRef>| Group {
+            id: id.into(),
+            name: id.into(),
+            active,
+            items,
+        };
         c.groups = vec![
-            g("g1", true, vec![ItemRef::Sound("b".into()), ItemRef::Tirage("r".into())]),
+            g(
+                "g1",
+                true,
+                vec![ItemRef::Sound("b".into()), ItemRef::Tirage("r".into())],
+            ),
             g("g2", false, vec![ItemRef::Sound("d".into())]),
-            g("g3", true, vec![ItemRef::Sound("a".into()), ItemRef::Sound("b".into()), ItemRef::Sound("gone".into())]),
+            g(
+                "g3",
+                true,
+                vec![
+                    ItemRef::Sound("a".into()),
+                    ItemRef::Sound("b".into()),
+                    ItemRef::Sound("gone".into()),
+                ],
+            ),
         ];
         let names: Vec<String> = c.hud_entries("").into_iter().map(|e| e.name).collect();
         assert_eq!(names, vec!["b", "Rires", "a"]);
@@ -588,15 +713,24 @@ mod tests {
 
     #[test]
     fn old_device_format_is_accepted() {
-        let c: Config = serde_json::from_str(r#"{"settings":{"audio":{"output":null,"monitor":"Casque","input":{"use":"off"}}}}"#).unwrap();
+        let c: Config = serde_json::from_str(
+            r#"{"settings":{"audio":{"output":null,"monitor":"Casque","input":{"use":"off"}}}}"#,
+        )
+        .unwrap();
         assert_eq!(c.settings.audio.output, DeviceChoice::Default);
-        assert_eq!(c.settings.audio.monitor, DeviceChoice::Device("Casque".into()));
+        assert_eq!(
+            c.settings.audio.monitor,
+            DeviceChoice::Device("Casque".into())
+        );
         assert_eq!(c.settings.audio.input, DeviceChoice::Off);
     }
 
     #[test]
     fn old_bar_position_is_accepted() {
-        let c: Config = serde_json::from_str(r#"{"settings":{"bar":{"position":"floating","floatX":null,"floatY":812}}}"#).unwrap();
+        let c: Config = serde_json::from_str(
+            r#"{"settings":{"bar":{"position":"floating","floatX":null,"floatY":812}}}"#,
+        )
+        .unwrap();
         assert_eq!(c.settings.bar.float_x, 0.5);
         assert_eq!(c.settings.bar.float_y, 0.8);
     }

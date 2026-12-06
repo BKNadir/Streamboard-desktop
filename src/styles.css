@@ -518,3 +518,35 @@ select.chip-add {
   width: 56px;
   height: 56px;
 }
+.list-tools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.list-tools input[type="search"] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.handle.off {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+.src .date {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+.count {
+  font-size: 14px;
+  font-weight: 400;
+}

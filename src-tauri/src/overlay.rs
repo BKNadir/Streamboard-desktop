@@ -43,7 +43,11 @@ fn target_monitor(app: &AppHandle) -> Option<Monitor> {
 
 pub fn update(app: &AppHandle, cfg: &Config, view: &BarView, move_mode: bool) {
     let Some(win) = window(app) else { return };
-    let payload = BarPayload { view: view.clone(), bar: cfg.settings.bar.clone(), move_mode };
+    let payload = BarPayload {
+        view: view.clone(),
+        bar: cfg.settings.bar.clone(),
+        move_mode,
+    };
     if !view.open && !move_mode {
         let _ = win.emit("bar-state", payload);
         // toujours traversable une fois cachée, au cas où
@@ -116,7 +120,15 @@ mod win32 {
         let Some(h) = hwnd(win) else { return };
         unsafe {
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                h,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
     }
 }

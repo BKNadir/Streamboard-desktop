@@ -54,6 +54,9 @@ export interface Sound {
   source: SoundSource;
   volume: number;
   mode: PlayMode;
+  /** Ajout / dernière modification (ms depuis 1970). */
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 export interface Tirage {
@@ -61,6 +64,8 @@ export interface Tirage {
   name: string;
   soundIds: string[];
   noRepeat: boolean;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 export interface BarSettings {

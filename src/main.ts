@@ -122,7 +122,7 @@ function groupChips(item: ItemRef): HTMLElement {
             class: "chip-x",
             type: "button",
             "aria-label": t("groups.removeFrom", { name: g.name }),
-            onclick: () => ((g.items = g.items.filter((x) => !sameItem(x, item))), persist()),
+            onclick: () => ((g.items = g.items.filter((x) => !sameItem(x, item))), touchItem(item), persist()),
           },
           "×",
         ),
@@ -138,6 +138,7 @@ function groupChips(item: ItemRef): HTMLElement {
               const g = groups().find((x) => x.id === (e.target as HTMLSelectElement).value);
               if (g) {
                 g.items.push({ ...item });
+                touchItem(item);
                 persist();
               }
             },
@@ -206,6 +207,97 @@ function defaultAction(type: UiAction): Action {
     case "stopAll":
       return { type };
   }
+}
+
+// ---------- listes : recherche, tri, pagination ----------
+
+type SortKey = "manual" | "name" | "created" | "updated";
+interface ListState {
+  q: string;
+  sort: SortKey;
+  page: number;
+  size: number;
+}
+const lists: Record<string, ListState> = {};
+
+function listState(key: string): ListState {
+  return (lists[key] ??= { q: "", sort: "manual", page: 0, size: 25 });
+}
+
+/** Le tri « manuel » sans recherche permet de réordonner au glisser-déposer. */
+function isManual(key: string): boolean {
+  const st = listState(key);
+  return st.sort === "manual" && st.q.trim() === "";
+}
+
+function norm(x: string): string {
+  return x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function applyList<T>(key: string, items: T[], text: (x: T) => string, dates?: (x: T) => { c?: number; u?: number }): { rows: T[]; total: number } {
+  const st = listState(key);
+  const q = norm(st.q.trim());
+  let out = q ? items.filter((x) => norm(text(x)).includes(q)) : [...items];
+  if (st.sort === "name") out.sort((a, b) => text(a).localeCompare(text(b), undefined, { sensitivity: "base" }));
+  else if (st.sort === "created" && dates) out.sort((a, b) => (dates(b).c ?? 0) - (dates(a).c ?? 0));
+  else if (st.sort === "updated" && dates) out.sort((a, b) => (dates(b).u ?? dates(b).c ?? 0) - (dates(a).u ?? dates(a).c ?? 0));
+  const total = out.length;
+  const pages = Math.max(1, Math.ceil(total / st.size));
+  if (st.page >= pages) st.page = pages - 1;
+  return { rows: out.slice(st.page * st.size, (st.page + 1) * st.size), total };
+}
+
+function listToolbar(key: string, withDates: boolean): HTMLElement {
+  const st = listState(key);
+  const sorts: SortKey[] = withDates ? ["manual", "name", "created", "updated"] : ["manual", "name"];
+  return h(
+    "div",
+    { class: "list-tools" },
+    h("input", {
+      type: "search",
+      value: st.q,
+      placeholder: t("list.search"),
+      "aria-label": t("list.search"),
+      "data-key": `q-${key}`,
+      oninput: (e: Event) => ((st.q = (e.target as HTMLInputElement).value), (st.page = 0), render()),
+    }),
+    h(
+      "select",
+      { "aria-label": t("list.sortBy"), onchange: (e: Event) => ((st.sort = (e.target as HTMLSelectElement).value as SortKey), (st.page = 0), render()) },
+      sorts.map((x) => option(x, t(`list.sort.${x}`), st.sort === x)),
+    ),
+  );
+}
+
+function pager(key: string, total: number): HTMLElement | null {
+  const st = listState(key);
+  const pages = Math.max(1, Math.ceil(total / st.size));
+  if (total <= 10) return null;
+  return h(
+    "div",
+    { class: "pager" },
+    h("button", { class: "btn ghost", type: "button", disabled: st.page === 0, onclick: () => (st.page--, render()) }, "‹ ", t("list.prev")),
+    h("span", { class: "muted small" }, t("list.page", { p: st.page + 1, n: pages, total })),
+    h("button", { class: "btn ghost", type: "button", disabled: st.page >= pages - 1, onclick: () => (st.page++, render()) }, t("list.next"), " ›"),
+    h(
+      "select",
+      { "aria-label": t("list.perPageLabel"), onchange: (e: Event) => ((st.size = Number((e.target as HTMLSelectElement).value)), (st.page = 0), render()) },
+      [10, 25, 50, 100].map((n) => option(String(n), t("list.perPage", { n }), st.size === n)),
+    ),
+  );
+}
+
+function fmtDate(ms?: number): string {
+  return ms ? new Date(ms).toLocaleDateString(document.documentElement.lang || undefined) : "";
+}
+
+function touch(o: { updatedAt?: number }): void {
+  o.updatedAt = Date.now();
+}
+
+function touchItem(item: ItemRef): void {
+  const o = item.kind === "sound" ? cfg.sounds.find((x) => x.id === item.id) : cfg.tirages.find((x) => x.id === item.id);
+  if (o) touch(o);
 }
 
 // ---------- capture d'un raccourci ----------
@@ -354,6 +446,10 @@ function render(): void {
   if (focusKey) {
     const el = app.querySelector<HTMLElement>(`[data-key="${focusKey}"]`);
     el?.focus();
+    if (el instanceof HTMLInputElement && (el.type === "search" || el.type === "text" || el.type === "url" || el.type === "")) {
+      const n = el.value.length;
+      el.setSelectionRange(n, n);
+    }
   }
 }
 
@@ -411,6 +507,7 @@ function page(): HTMLElement {
 // ---------- Raccourcis ----------
 
 function shortcutsPage(): HTMLElement {
+  const trList = applyList("shortcuts", cfg.triggers, (x) => `${inputLabel(x.input)} ${triggerSummary(x)}`);
   const tr = cfg.triggers.find((x) => x.id === selTrigger) ?? cfg.triggers[0] ?? null;
   selTrigger = tr?.id ?? null;
   return h(
@@ -425,8 +522,9 @@ function shortcutsPage(): HTMLElement {
         h("h2", {}, t("tab.shortcuts")),
         h("button", { class: "btn primary", type: "button", onclick: () => startCapture({ mode: "new" }) }, "+ ", t("common.add")),
       ),
-      cfg.triggers.length === 0 ? h("p", { class: "muted" }, t("shortcuts.empty")) : null,
-      cfg.triggers.map((x) =>
+      cfg.triggers.length === 0 ? h("p", { class: "muted" }, t("shortcuts.empty")) : listToolbar("shortcuts", false),
+      trList.total === 0 && cfg.triggers.length > 0 ? h("p", { class: "muted" }, t("list.noResult")) : null,
+      trList.rows.map((x) =>
         h(
           "button",
           { class: `card${x.id === tr?.id ? " selected" : ""}`, type: "button", onclick: () => ((selTrigger = x.id), render()) },
@@ -434,6 +532,7 @@ function shortcutsPage(): HTMLElement {
           h("span", { class: "muted small" }, triggerSummary(x)),
         ),
       ),
+      pager("shortcuts", trList.total),
     ),
     tr ? triggerEditor(tr) : h("section", { class: "panel muted" }, t("shortcuts.hint")),
   );
@@ -576,7 +675,7 @@ async function addFromUrl(input: HTMLInputElement): Promise<void> {
   flash(t("sounds.downloading"));
   try {
     await invoke<string>("download_url", { url });
-    cfg.sounds.push({ id: newId(), name: nameFromUrl(url), source: { kind: "url", url }, volume: 1, mode: "restart" });
+    cfg.sounds.push({ id: newId(), createdAt: Date.now(), updatedAt: Date.now(), name: nameFromUrl(url), source: { kind: "url", url }, volume: 1, mode: "restart" });
     input.value = "";
     persist(false);
     flash(t("sounds.added"));
@@ -590,7 +689,7 @@ async function addFiles(): Promise<void> {
   if (!picked) return;
   const paths = Array.isArray(picked) ? picked : [picked];
   for (const p of paths) {
-    cfg.sounds.push({ id: newId(), name: nameFromPath(p), source: { kind: "file", path: p }, volume: 1, mode: "restart" });
+    cfg.sounds.push({ id: newId(), createdAt: Date.now() + paths.indexOf(p), updatedAt: Date.now(), name: nameFromPath(p), source: { kind: "file", path: p }, volume: 1, mode: "restart" });
   }
   persist();
 }
@@ -620,13 +719,14 @@ function soundsPage(): HTMLElement {
     if (e.key === "Enter") addFromUrl(url);
   });
   const modes: PlayMode[] = ["restart", "overlap", "stopIfPlaying", "loop"];
+  const soundList = applyList("sounds", cfg.sounds, (x) => x.name, (x) => ({ c: x.createdAt, u: x.updatedAt }));
   return h(
     "div",
     { class: "stack" },
     h(
       "div",
       { class: "row between" },
-      h("h2", {}, t("tab.sounds")),
+      h("h2", {}, t("tab.sounds"), h("span", { class: "muted count" }, ` ${cfg.sounds.length}`)),
       h("button", { class: "btn primary", type: "button", onclick: addFiles }, "+ ", t("sounds.addFiles")),
     ),
     h(
@@ -636,9 +736,12 @@ function soundsPage(): HTMLElement {
       h("div", { class: "row" }, url, h("button", { class: "btn primary", type: "button", onclick: () => addFromUrl(url) }, t("sounds.download"))),
       h("p", { class: "muted small" }, t("sounds.cacheNote")),
     ),
+    cfg.sounds.length === 0 ? null : listToolbar("sounds", true),
     cfg.sounds.length === 0
       ? h("p", { class: "muted" }, t("sounds.empty"))
-      : h(
+      : soundList.total === 0
+        ? h("p", { class: "muted" }, t("list.noResult"))
+        : h(
           "div",
           { class: "table sounds", role: "table" },
           h(
@@ -648,9 +751,10 @@ function soundsPage(): HTMLElement {
               h("div", { role: "columnheader" }, x),
             ),
           ),
-          cfg.sounds.map((s, i) => soundRow(s, i, modes)),
+          soundList.rows.map((s) => soundRow(s, cfg.sounds.indexOf(s), modes)),
         ),
-    h("p", { class: "muted small" }, t("sounds.orderNote")),
+    pager("sounds", soundList.total),
+    h("p", { class: "muted small" }, isManual("sounds") ? t("sounds.orderNote") : t("list.dragDisabled")),
   );
 }
 
@@ -680,9 +784,9 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
     h(
       "div",
       {
-        class: "handle",
-        title: t("sounds.dragHint"),
-        draggable: "true",
+        class: `handle${isManual("sounds") ? "" : " off"}`,
+        title: isManual("sounds") ? t("sounds.dragHint") : t("list.dragDisabled"),
+        draggable: isManual("sounds") ? "true" : "false",
         ondragstart: (e: DragEvent) => {
           dragIndex = i;
           e.dataTransfer?.setData("text/plain", String(i));
@@ -691,8 +795,15 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
       },
       "⠿",
     ),
-    h("div", {}, h("input", { value: s.name, "aria-label": t("common.name"), "data-key": `name-${s.id}`, oninput: (e: Event) => ((s.name = (e.target as HTMLInputElement).value), persist(false)) })),
-    h("div", { class: `src src-${s.source.kind}`, title: s.source.kind === "url" ? s.source.url : s.source.path }, sourceLabel(s)),
+    h("div", {}, h("input", { value: s.name, "aria-label": t("common.name"), "data-key": `name-${s.id}`, oninput: (e: Event) => ((s.name = (e.target as HTMLInputElement).value), touch(s), persist(false)) })),
+    h(
+      "div",
+      { class: `src src-${s.source.kind}`, title: s.source.kind === "url" ? s.source.url : s.source.path },
+      sourceLabel(s),
+      s.createdAt || s.updatedAt
+        ? h("div", { class: "date", title: `${t("common.addedOn", { d: fmtDate(s.createdAt) })} · ${t("common.updatedOn", { d: fmtDate(s.updatedAt ?? s.createdAt) })}` }, fmtDate(s.updatedAt ?? s.createdAt))
+        : null,
+    ),
     groupChips({ kind: "sound", id: s.id }),
     h(
       "div",
@@ -712,7 +823,7 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
         step: "0.05",
         value: String(s.volume),
         "aria-label": t("common.volume"),
-        onchange: (e: Event) => ((s.volume = Number((e.target as HTMLInputElement).value)), persist(false)),
+        onchange: (e: Event) => ((s.volume = Number((e.target as HTMLInputElement).value)), touch(s), persist(false)),
       }),
     ),
     h(
@@ -720,7 +831,7 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
       {},
       h(
         "select",
-        { "aria-label": t("common.mode"), onchange: (e: Event) => ((s.mode = (e.target as HTMLSelectElement).value as PlayMode), persist(false)) },
+        { "aria-label": t("common.mode"), onchange: (e: Event) => ((s.mode = (e.target as HTMLSelectElement).value as PlayMode), touch(s), persist(false)) },
         modes.map((m) => option(m, t(`mode.${m}`), m === s.mode)),
       ),
     ),
@@ -765,6 +876,7 @@ function soundRow(s: Sound, i: number, modes: PlayMode[]): HTMLElement {
 // ---------- Tirages ----------
 
 function tiragesPage(): HTMLElement {
+  const tirList = applyList("tirages", cfg.tirages, (x) => x.name, (x) => ({ c: x.createdAt, u: x.updatedAt }));
   const tr = cfg.tirages.find((x) => x.id === selTirage) ?? cfg.tirages[0] ?? null;
   selTirage = tr?.id ?? null;
   return h(
@@ -783,7 +895,7 @@ function tiragesPage(): HTMLElement {
             class: "btn primary",
             type: "button",
             onclick: () => {
-              const n: Tirage = { id: newId(), name: t("tirages.newName", { n: cfg.tirages.length + 1 }), soundIds: [], noRepeat: true };
+              const n: Tirage = { id: newId(), createdAt: Date.now(), updatedAt: Date.now(), name: t("tirages.newName", { n: cfg.tirages.length + 1 }), soundIds: [], noRepeat: true };
               cfg.tirages.push(n);
               selTirage = n.id;
               persist();
@@ -794,14 +906,22 @@ function tiragesPage(): HTMLElement {
         ),
       ),
       h("p", { class: "muted small" }, t("tirages.explain")),
-      cfg.tirages.map((x) =>
+      cfg.tirages.length > 0 ? listToolbar("tirages", true) : null,
+      tirList.total === 0 && cfg.tirages.length > 0 ? h("p", { class: "muted" }, t("list.noResult")) : null,
+      tirList.rows.map((x) =>
         h(
           "button",
           { class: `card${x.id === tr?.id ? " selected" : ""}`, type: "button", onclick: () => ((selTirage = x.id), render()) },
           h("strong", {}, x.name),
-          h("span", { class: "muted small" }, t("tirages.count", { n: x.soundIds.length })),
+          h(
+            "span",
+            { class: "muted small" },
+            t("tirages.count", { n: x.soundIds.length }),
+            x.updatedAt || x.createdAt ? ` · ${t("common.updatedOn", { d: fmtDate(x.updatedAt ?? x.createdAt) })}` : "",
+          ),
         ),
       ),
+      pager("tirages", tirList.total),
     ),
     tr ? tirageEditor(tr) : h("section", { class: "panel muted" }, t("tirages.empty")),
   );
@@ -811,7 +931,7 @@ function tirageEditor(tr: Tirage): HTMLElement {
   return h(
     "section",
     { class: "panel" },
-    field(t("common.name"), h("input", { value: tr.name, "data-key": `tname-${tr.id}`, oninput: (e: Event) => ((tr.name = (e.target as HTMLInputElement).value), persist(false)) })),
+    field(t("common.name"), h("input", { value: tr.name, "data-key": `tname-${tr.id}`, oninput: (e: Event) => ((tr.name = (e.target as HTMLInputElement).value), touch(tr), persist(false)) })),
     h("div", { class: "label" }, t("tirages.sounds")),
     cfg.sounds.length === 0
       ? h("p", { class: "muted" }, t("sounds.empty"))
@@ -828,6 +948,7 @@ function tirageEditor(tr: Tirage): HTMLElement {
                 onchange: (e: Event) => {
                   const on = (e.target as HTMLInputElement).checked;
                   tr.soundIds = on ? [...tr.soundIds, s.id] : tr.soundIds.filter((id) => id !== s.id);
+                  touch(tr);
                   persist();
                 },
               }),
@@ -838,7 +959,7 @@ function tirageEditor(tr: Tirage): HTMLElement {
     h(
       "label",
       { class: "check" },
-      h("input", { type: "checkbox", checked: tr.noRepeat, onchange: (e: Event) => ((tr.noRepeat = (e.target as HTMLInputElement).checked), persist(false)) }),
+      h("input", { type: "checkbox", checked: tr.noRepeat, onchange: (e: Event) => ((tr.noRepeat = (e.target as HTMLInputElement).checked), touch(tr), persist(false)) }),
       t("tirages.noRepeat"),
     ),
     h("div", { class: "field" }, h("span", { class: "label" }, t("tab.groups")), groupChips({ kind: "tirage", id: tr.id })),
@@ -889,6 +1010,7 @@ function itemName(it: ItemRef): string {
 
 function groupsPage(): HTMLElement {
   const gs = groups();
+  const grpList = applyList("groups", gs, (x) => x.name);
   const g = gs.find((x) => x.id === selGroup) ?? gs[0] ?? null;
   selGroup = g?.id ?? null;
   return h(
@@ -918,7 +1040,8 @@ function groupsPage(): HTMLElement {
         ),
       ),
       h("p", { class: "muted small" }, t("groups.explain")),
-      gs.map((x, i) =>
+      gs.length > 0 ? listToolbar("groups", false) : null,
+      grpList.rows.map((x) => [x, gs.indexOf(x)] as const).map(([x, i]) =>
         h(
           "div",
           {
@@ -938,7 +1061,12 @@ function groupsPage(): HTMLElement {
             { class: "row" },
             h(
               "span",
-              { class: "handle", draggable: "true", title: t("sounds.dragHint"), ondragstart: (e: DragEvent) => ((dragGroup = i), e.dataTransfer?.setData("text/plain", String(i))) },
+              {
+                class: `handle${isManual("groups") ? "" : " off"}`,
+                draggable: isManual("groups") ? "true" : "false",
+                title: isManual("groups") ? t("sounds.dragHint") : t("list.dragDisabled"),
+                ondragstart: (e: DragEvent) => ((dragGroup = i), e.dataTransfer?.setData("text/plain", String(i))),
+              },
               "⠿",
             ),
             h("input", {
@@ -957,6 +1085,7 @@ function groupsPage(): HTMLElement {
           ),
         ),
       ),
+      pager("groups", grpList.total),
     ),
     g ? groupEditor(g) : h("section", { class: "panel muted" }, t("groups.empty")),
   );

@@ -181,5 +181,20 @@
   "about.author": "Di BKNadir (CMDR MDLuffy).",
   "about.releases": "Versioni",
   "about.kofi": "Sostieni su Ko-fi",
-  "about.tech": "Realizzato con Tauri, Rust e rodio."
+  "about.tech": "Realizzato con Tauri, Rust e rodio.",
+  "list.search": "Cerca…",
+  "list.sortBy": "Ordina per",
+  "list.sort.manual": "Ordine manuale",
+  "list.sort.name": "Nome (A → Z)",
+  "list.sort.created": "Aggiunto più di recente",
+  "list.sort.updated": "Modificato più di recente",
+  "list.prev": "Precedente",
+  "list.next": "Successivo",
+  "list.page": "Pagina {p} / {n} · {total} in tutto",
+  "list.perPage": "{n} per pagina",
+  "list.perPageLabel": "Elementi per pagina",
+  "list.noResult": "Nessun risultato.",
+  "list.dragDisabled": "Per riordinare trascinando, scegli «Ordine manuale» e svuota la ricerca.",
+  "common.addedOn": "Aggiunto il {d}",
+  "common.updatedOn": "Modificato il {d}"
 }

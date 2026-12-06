@@ -35,7 +35,10 @@ pub struct Timing {
 
 impl Default for Timing {
     fn default() -> Self {
-        Self { long_press: Duration::from_millis(400), multi_click: Duration::from_millis(400) }
+        Self {
+            long_press: Duration::from_millis(400),
+            multi_click: Duration::from_millis(400),
+        }
     }
 }
 
@@ -55,7 +58,10 @@ pub struct GestureEngine<K> {
 
 impl<K: Copy + Eq + Hash> GestureEngine<K> {
     pub fn new(timing: Timing) -> Self {
-        Self { timing, keys: HashMap::new() }
+        Self {
+            timing,
+            keys: HashMap::new(),
+        }
     }
 
     pub fn down(&mut self, key: K, now: Instant) {
@@ -71,7 +77,9 @@ impl<K: Copy + Eq + Hash> GestureEngine<K> {
     pub fn up(&mut self, key: K, profile: Profile, now: Instant) -> Vec<Out<K>> {
         let mut out = Vec::new();
         let multi = self.timing.multi_click;
-        let Some(st) = self.keys.get_mut(&key) else { return out };
+        let Some(st) = self.keys.get_mut(&key) else {
+            return out;
+        };
         if st.down_at.take().is_none() {
             return out;
         }
@@ -98,7 +106,11 @@ impl<K: Copy + Eq + Hash> GestureEngine<K> {
         let long = self.timing.long_press;
         for (&key, st) in self.keys.iter_mut() {
             if let Some(down) = st.down_at {
-                if !st.long_fired && st.clicks == 0 && now >= down + long && profile_of(key).has_long {
+                if !st.long_fired
+                    && st.clicks == 0
+                    && now >= down + long
+                    && profile_of(key).has_long
+                {
                     st.long_fired = true;
                     out.push(Out::Long(key));
                 }
@@ -113,7 +125,8 @@ impl<K: Copy + Eq + Hash> GestureEngine<K> {
                 }
             }
         }
-        self.keys.retain(|_, st| st.down_at.is_some() || st.resolve_at.is_some());
+        self.keys
+            .retain(|_, st| st.down_at.is_some() || st.resolve_at.is_some());
         out
     }
 
@@ -123,7 +136,9 @@ impl<K: Copy + Eq + Hash> GestureEngine<K> {
             .iter()
             .filter_map(|(&k, st)| {
                 let l = match st.down_at {
-                    Some(d) if !st.long_fired && st.clicks == 0 && profile_of(k).has_long => Some(d + long),
+                    Some(d) if !st.long_fired && st.clicks == 0 && profile_of(k).has_long => {
+                        Some(d + long)
+                    }
                     _ => None,
                 };
                 match (l, st.resolve_at) {
@@ -171,7 +186,10 @@ mod tests {
         Duration::from_millis(n)
     }
     fn single_long() -> Profile {
-        Profile { max_clicks: 1, has_long: true }
+        Profile {
+            max_clicks: 1,
+            has_long: true,
+        }
     }
 
     #[test]
@@ -197,7 +215,10 @@ mod tests {
     #[test]
     fn holding_without_long_binding_is_a_click() {
         let mut e = GestureEngine::new(Timing::default());
-        let p = Profile { max_clicks: 1, has_long: false };
+        let p = Profile {
+            max_clicks: 1,
+            has_long: false,
+        };
         let t = Instant::now();
         e.down(K, t);
         assert!(e.tick(t + ms(800), |_| p).is_empty());
@@ -207,7 +228,10 @@ mod tests {
     #[test]
     fn double_click_waits_for_window() {
         let mut e = GestureEngine::new(Timing::default());
-        let p = Profile { max_clicks: 2, has_long: false };
+        let p = Profile {
+            max_clicks: 2,
+            has_long: false,
+        };
         let t = Instant::now();
         e.down(K, t);
         assert!(e.up(K, p, t + ms(50)).is_empty());
@@ -218,7 +242,10 @@ mod tests {
     #[test]
     fn single_resolves_after_window_when_double_is_bound() {
         let mut e = GestureEngine::new(Timing::default());
-        let p = Profile { max_clicks: 2, has_long: false };
+        let p = Profile {
+            max_clicks: 2,
+            has_long: false,
+        };
         let t = Instant::now();
         e.down(K, t);
         assert!(e.up(K, p, t + ms(50)).is_empty());
@@ -229,7 +256,10 @@ mod tests {
     #[test]
     fn triple_click() {
         let mut e = GestureEngine::new(Timing::default());
-        let p = Profile { max_clicks: 3, has_long: false };
+        let p = Profile {
+            max_clicks: 3,
+            has_long: false,
+        };
         let t = Instant::now();
         for i in 0..2u64 {
             e.down(K, t + ms(i * 100));

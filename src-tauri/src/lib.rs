@@ -10,8 +10,8 @@ use audio::{Audio, AudioCmd};
 use config::{Config, Sound, SoundSource};
 use engine::{BarView, Engine, Host, Msg};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Sender};
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -52,11 +52,21 @@ fn play_sound(audio: &Audio, cfg: &Config, s: &Sound, key: String) {
             let audio = audio.clone();
             let dir = cfg.cache_dir();
             std::thread::spawn(move || match cache::ensure(&dir, &url) {
-                Ok(path) => audio.send(AudioCmd::Play { key, path, volume, mode }),
+                Ok(path) => audio.send(AudioCmd::Play {
+                    key,
+                    path,
+                    volume,
+                    mode,
+                }),
                 Err(e) => log::error!("téléchargement de {url} impossible : {e}"),
             });
         }
-        _ => audio.send(AudioCmd::Play { key, path, volume, mode }),
+        _ => audio.send(AudioCmd::Play {
+            key,
+            path,
+            volume,
+            mode,
+        }),
     }
 }
 
@@ -66,7 +76,12 @@ impl Host for AppHost {
             *b = view.clone();
         }
         let cfg = self.cfg.read().unwrap().clone();
-        overlay::update(&self.app, &cfg, view, self.block.move_mode.load(Ordering::Relaxed));
+        overlay::update(
+            &self.app,
+            &cfg,
+            view,
+            self.block.move_mode.load(Ordering::Relaxed),
+        );
     }
     fn capture(&self, spec: config::InputSpec) {
         log::info!("capture -> {spec:?}");
@@ -111,7 +126,9 @@ fn get_config(state: State<AppState>) -> Config {
 fn apply_config(app: &AppHandle, state: &AppState, new: Config) -> CmdResult<()> {
     new.save(&state.cfg_path).map_err(err)?;
     let autostart = new.settings.launch_at_startup;
-    state.audio.send(AudioCmd::Configure(new.settings.audio.clone()));
+    state
+        .audio
+        .send(AudioCmd::Configure(new.settings.audio.clone()));
     let _ = state.engine.send(Msg::Config(Box::new(new.clone())));
     *state.cfg.write().unwrap() = new;
     let al = app.autolaunch();
@@ -163,7 +180,14 @@ fn stop_all(state: State<AppState>) {
 
 /// Touche / bouton / molette vu par la fenêtre StreamBoard (secours des hooks).
 #[tauri::command]
-fn local_input(state: State<AppState>, kind: String, key: Option<u32>, button: Option<config::MouseButton>, up: Option<bool>, mods: config::Mods) {
+fn local_input(
+    state: State<AppState>,
+    kind: String,
+    key: Option<u32>,
+    button: Option<config::MouseButton>,
+    up: Option<bool>,
+    mods: config::Mods,
+) {
     use input::{MainInput, RawEvent, RawKind};
     let main = match (key, button) {
         (Some(vk), _) => Some(MainInput::Key(vk)),
@@ -173,10 +197,16 @@ fn local_input(state: State<AppState>, kind: String, key: Option<u32>, button: O
     let kind = match (kind.as_str(), main) {
         ("down", Some(m)) => RawKind::Down(m),
         ("up", Some(m)) => RawKind::Up(m),
-        ("wheel", _) => RawKind::Wheel { up: up.unwrap_or(false) },
+        ("wheel", _) => RawKind::Wheel {
+            up: up.unwrap_or(false),
+        },
         _ => return,
     };
-    let _ = state.engine.send(Msg::LocalInput(RawEvent { kind, mods, at: std::time::Instant::now() }));
+    let _ = state.engine.send(Msg::LocalInput(RawEvent {
+        kind,
+        mods,
+        at: std::time::Instant::now(),
+    }));
 }
 
 #[tauri::command]
@@ -199,7 +229,8 @@ fn export_config(state: State<AppState>, path: String) -> CmdResult<()> {
 #[tauri::command]
 fn import_config(app: AppHandle, state: State<AppState>, path: String) -> CmdResult<Config> {
     let text = std::fs::read_to_string(path).map_err(err)?;
-    let mut cfg: Config = serde_json::from_str(&text).map_err(|e| format!("fichier invalide : {e}"))?;
+    let mut cfg: Config =
+        serde_json::from_str(&text).map_err(|e| format!("fichier invalide : {e}"))?;
     cfg.migrate();
     apply_config(&app, &state, cfg.clone())?;
     Ok(cfg)
@@ -234,7 +265,13 @@ fn bar_close(state: State<AppState>) {
     let _ = state.engine.send(Msg::BarClose);
 }
 
-fn set_move_mode(app: &AppHandle, cfg: &RwLock<Config>, bar: &Mutex<BarView>, block: &input::BlockState, on: bool) {
+fn set_move_mode(
+    app: &AppHandle,
+    cfg: &RwLock<Config>,
+    bar: &Mutex<BarView>,
+    block: &input::BlockState,
+    on: bool,
+) {
     block.move_mode.store(on, Ordering::Relaxed);
     let cfg = cfg.read().unwrap().clone();
     let view = if on {
@@ -247,17 +284,30 @@ fn set_move_mode(app: &AppHandle, cfg: &RwLock<Config>, bar: &Mutex<BarView>, bl
                     .hud_entries("")
                     .into_iter()
                     .map(|e| {
-                        let kind = if matches!(e.item, config::ItemRef::Tirage(_)) { "tirage" } else { "sound" };
+                        let kind = if matches!(e.item, config::ItemRef::Tirage(_)) {
+                            "tirage"
+                        } else {
+                            "sound"
+                        };
                         (e.item.key(), kind.to_string(), e.name)
                     })
                     .collect();
                 if entries.is_empty() {
-                    entries = cfg.sounds.iter().map(|s| (format!("s:{}", s.id), "sound".to_string(), s.name.clone())).collect();
+                    entries = cfg
+                        .sounds
+                        .iter()
+                        .map(|s| (format!("s:{}", s.id), "sound".to_string(), s.name.clone()))
+                        .collect();
                 }
                 entries
                     .into_iter()
                     .enumerate()
-                    .map(|(i, (id, kind, name))| engine::BarItem { id, kind, name, code: format!("{:02}", i + 1) })
+                    .map(|(i, (id, kind, name))| engine::BarItem {
+                        id,
+                        kind,
+                        name,
+                        code: format!("{:02}", i + 1),
+                    })
                     .collect()
             },
             ..BarView::default()
@@ -313,7 +363,9 @@ fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
 
 /// Journal : console, ou fichier si STREAMBOARD_LOG_DIR est défini (build local de test).
 fn init_logging() {
-    let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,streamboard_lib=debug"));
+    let mut b = env_logger::Builder::from_env(
+        env_logger::Env::default().default_filter_or("info,streamboard_lib=debug"),
+    );
     if let Ok(dir) = std::env::var("STREAMBOARD_LOG_DIR") {
         let _ = std::fs::create_dir_all(&dir);
         if let Ok(f) = std::fs::File::create(PathBuf::from(dir).join("streamboard.log")) {
@@ -328,8 +380,13 @@ pub fn run() {
     init_logging();
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -359,7 +416,13 @@ pub fn run() {
             });
 
             // moteur + hooks
-            let host = AppHost { app: handle.clone(), cfg: shared.clone(), audio: audio.clone(), bar: bar.clone(), block: block.clone() };
+            let host = AppHost {
+                app: handle.clone(),
+                cfg: shared.clone(),
+                audio: audio.clone(),
+                bar: bar.clone(),
+                block: block.clone(),
+            };
             let (block2, cfg2) = (block.clone(), cfg.clone());
             std::thread::Builder::new()
                 .name("streamboard-engine".into())
@@ -382,7 +445,9 @@ pub fn run() {
             let stop = MenuItem::with_id(app, "stop", l_stop, true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", l_quit, true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
-            let mut tray = TrayIconBuilder::with_id("main").tooltip("StreamBoard").menu(&menu);
+            let mut tray = TrayIconBuilder::with_id("main")
+                .tooltip("StreamBoard")
+                .menu(&menu);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -396,7 +461,12 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, ev| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = ev
+                    {
                         show_main(tray.app_handle());
                     }
                 })
@@ -410,11 +480,26 @@ pub fn run() {
         })
         .on_window_event(|win, ev| {
             if let WindowEvent::Focused(f) = ev {
-                log::debug!("fenêtre « {} » {}", win.label(), if *f { "au premier plan" } else { "en arrière-plan" });
+                log::debug!(
+                    "fenêtre « {} » {}",
+                    win.label(),
+                    if *f {
+                        "au premier plan"
+                    } else {
+                        "en arrière-plan"
+                    }
+                );
             }
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 if win.label() == "main" {
-                    let to_tray = win.app_handle().state::<AppState>().cfg.read().unwrap().settings.close_to_tray;
+                    let to_tray = win
+                        .app_handle()
+                        .state::<AppState>()
+                        .cfg
+                        .read()
+                        .unwrap()
+                        .settings
+                        .close_to_tray;
                     if to_tray {
                         api.prevent_close();
                         let _ = win.hide();

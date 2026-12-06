@@ -181,5 +181,20 @@
   "about.author": "Door BKNadir (CMDR MDLuffy).",
   "about.releases": "Versies",
   "about.kofi": "Steun op Ko-fi",
-  "about.tech": "Gemaakt met Tauri, Rust en rodio."
+  "about.tech": "Gemaakt met Tauri, Rust en rodio.",
+  "list.search": "Zoeken…",
+  "list.sortBy": "Sorteren op",
+  "list.sort.manual": "Handmatige volgorde",
+  "list.sort.name": "Naam (A → Z)",
+  "list.sort.created": "Laatst toegevoegd",
+  "list.sort.updated": "Laatst gewijzigd",
+  "list.prev": "Vorige",
+  "list.next": "Volgende",
+  "list.page": "Pagina {p} / {n} · {total} in totaal",
+  "list.perPage": "{n} per pagina",
+  "list.perPageLabel": "Items per pagina",
+  "list.noResult": "Geen resultaten.",
+  "list.dragDisabled": "Kies ‘Handmatige volgorde’ en wis de zoekopdracht om te slepen.",
+  "common.addedOn": "Toegevoegd op {d}",
+  "common.updatedOn": "Gewijzigd op {d}"
 }

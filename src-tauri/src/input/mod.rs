@@ -48,7 +48,9 @@ pub fn main_of(spec: &InputSpec) -> Option<MainInput> {
 
 pub fn mods_of(spec: &InputSpec) -> Mods {
     match *spec {
-        InputSpec::Key { mods, .. } | InputSpec::Mouse { mods, .. } | InputSpec::Wheel { mods, .. } => mods,
+        InputSpec::Key { mods, .. }
+        | InputSpec::Mouse { mods, .. }
+        | InputSpec::Wheel { mods, .. } => mods,
     }
 }
 
@@ -116,12 +118,17 @@ impl BlockState {
                 }
                 self.is_blocked(InputSpec::Mouse { button: b, mods })
             }
-            RawKind::Wheel { up } => bar || capture || self.is_blocked(InputSpec::Wheel { up, mods }),
+            RawKind::Wheel { up } => {
+                bar || capture || self.is_blocked(InputSpec::Wheel { up, mods })
+            }
         }
     }
 
     fn is_blocked(&self, spec: InputSpec) -> bool {
-        self.blocked.read().map(|s| s.contains(&spec)).unwrap_or(false)
+        self.blocked
+            .read()
+            .map(|s| s.contains(&spec))
+            .unwrap_or(false)
     }
 }
 
@@ -156,8 +163,14 @@ mod tests {
     #[test]
     fn blocked_trigger_respects_mods() {
         let b = BlockState::default();
-        let ctrl = Mods { ctrl: true, ..Mods::default() };
-        b.blocked.write().unwrap().insert(InputSpec::Key { vk: 0x74, mods: ctrl });
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        b.blocked.write().unwrap().insert(InputSpec::Key {
+            vk: 0x74,
+            mods: ctrl,
+        });
         assert!(b.should_block(RawKind::Down(MainInput::Key(0x74)), ctrl));
         assert!(!b.should_block(RawKind::Down(MainInput::Key(0x74)), Mods::default()));
     }

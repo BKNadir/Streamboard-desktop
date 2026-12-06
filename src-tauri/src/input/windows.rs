@@ -11,7 +11,9 @@ use std::time::Instant;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 struct Ctx {
@@ -24,7 +26,14 @@ struct Ctx {
 static CTX: OnceLock<Ctx> = OnceLock::new();
 
 pub fn start(tx: Sender<RawEvent>, block: Arc<BlockState>) {
-    if CTX.set(Ctx { tx, block, swallowed: Mutex::new(HashSet::new()) }).is_err() {
+    if CTX
+        .set(Ctx {
+            tx,
+            block,
+            swallowed: Mutex::new(HashSet::new()),
+        })
+        .is_err()
+    {
         return;
     }
     std::thread::Builder::new()
@@ -36,7 +45,11 @@ pub fn start(tx: Sender<RawEvent>, block: Arc<BlockState>) {
             let ms = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), hinst, 0);
             match (&kb, &ms) {
                 (Ok(_), Ok(_)) => log::info!("hooks clavier et souris installés"),
-                _ => log::error!("impossible d'installer les hooks : clavier {:?}, souris {:?}", kb.as_ref().err(), ms.as_ref().err()),
+                _ => log::error!(
+                    "impossible d'installer les hooks : clavier {:?}, souris {:?}",
+                    kb.as_ref().err(),
+                    ms.as_ref().err()
+                ),
             }
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
@@ -74,10 +87,18 @@ fn handle(kind: RawKind) -> bool {
             }
             b
         }
-        RawKind::Up(m) => ctx.swallowed.lock().map(|mut s| s.remove(&m)).unwrap_or(false),
+        RawKind::Up(m) => ctx
+            .swallowed
+            .lock()
+            .map(|mut s| s.remove(&m))
+            .unwrap_or(false),
         RawKind::Wheel { .. } => ctx.block.should_block(kind, mods),
     };
-    let _ = ctx.tx.send(RawEvent { kind, mods, at: Instant::now() });
+    let _ = ctx.tx.send(RawEvent {
+        kind,
+        mods,
+        at: Instant::now(),
+    });
     block
 }
 
@@ -106,7 +127,11 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
         let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
         let injected = info.flags & LLMHF_INJECTED != 0;
         let hi = (info.mouseData >> 16) as u16;
-        let xbtn = if hi == 1 { MouseButton::X1 } else { MouseButton::X2 };
+        let xbtn = if hi == 1 {
+            MouseButton::X1
+        } else {
+            MouseButton::X2
+        };
         let kind = match wparam.0 as u32 {
             WM_LBUTTONDOWN => Some(RawKind::Down(MainInput::Mouse(MouseButton::Left))),
             WM_LBUTTONUP => Some(RawKind::Up(MainInput::Mouse(MouseButton::Left))),
@@ -116,7 +141,9 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             WM_MBUTTONUP => Some(RawKind::Up(MainInput::Mouse(MouseButton::Middle))),
             WM_XBUTTONDOWN => Some(RawKind::Down(MainInput::Mouse(xbtn))),
             WM_XBUTTONUP => Some(RawKind::Up(MainInput::Mouse(xbtn))),
-            WM_MOUSEWHEEL => Some(RawKind::Wheel { up: (hi as i16) > 0 }),
+            WM_MOUSEWHEEL => Some(RawKind::Wheel {
+                up: (hi as i16) > 0,
+            }),
             _ => None,
         };
         if let (Some(kind), false) = (kind, injected) {

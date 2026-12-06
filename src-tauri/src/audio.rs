@@ -15,9 +15,16 @@ use std::sync::mpsc::{channel, Sender};
 
 pub enum AudioCmd {
     Configure(AudioSettings),
-    Play { key: String, path: PathBuf, volume: f32, mode: PlayMode },
+    Play {
+        key: String,
+        path: PathBuf,
+        volume: f32,
+        mode: PlayMode,
+    },
     StopAll,
-    Stop { key: String },
+    Stop {
+        key: String,
+    },
 }
 
 /// Appelée quand la liste des sons en cours change (clés des sons).
@@ -67,7 +74,9 @@ struct Out {
 }
 
 fn default_output_name() -> Option<String> {
-    rodio::cpal::default_host().default_output_device().and_then(|d| d.name().ok())
+    rodio::cpal::default_host()
+        .default_output_device()
+        .and_then(|d| d.name().ok())
 }
 
 /// Ouvre la sortie choisie. `fallback` : si le périphérique nommé a disparu,
@@ -97,7 +106,11 @@ fn open(choice: &DeviceChoice, fallback: bool) -> Option<Out> {
     }?;
     let name = device.name().unwrap_or_default();
     match OutputStream::try_from_device(&device) {
-        Ok((s, h)) => Some(Out { _stream: s, handle: h, name }),
+        Ok((s, h)) => Some(Out {
+            _stream: s,
+            handle: h,
+            name,
+        }),
         Err(e) => {
             log::error!("ouverture de la sortie audio « {name} » impossible : {e}");
             None
@@ -114,7 +127,12 @@ struct Player {
 
 impl Player {
     fn new(settings: AudioSettings) -> Self {
-        let mut p = Player { settings: AudioSettings::default(), main: None, monitor: None, playing: HashMap::new() };
+        let mut p = Player {
+            settings: AudioSettings::default(),
+            main: None,
+            monitor: None,
+            playing: HashMap::new(),
+        };
         p.configure(settings);
         p
     }
@@ -147,7 +165,12 @@ impl Player {
                     v.into_iter().for_each(|s| s.stop());
                 }
             }
-            AudioCmd::Play { key, path, volume, mode } => {
+            AudioCmd::Play {
+                key,
+                path,
+                volume,
+                mode,
+            } => {
                 let is_playing = self.playing.contains_key(&key);
                 match mode {
                     PlayMode::Restart => self.stop(&key),
@@ -162,7 +185,8 @@ impl Player {
                 let vol_main = volume * self.settings.volume_sounds;
                 let vol_mon = volume * self.settings.volume_monitor;
                 // écoute sur le même périphérique que la sortie principale : une seule lecture
-                let same = matches!((&self.main, &self.monitor), (Some(a), Some(b)) if a.name == b.name);
+                let same =
+                    matches!((&self.main, &self.monitor), (Some(a), Some(b)) if a.name == b.name);
                 let monitor = if same { None } else { self.monitor.as_ref() };
                 if self.main.is_none() && monitor.is_none() {
                     log::warn!("aucune sortie audio active");
@@ -189,7 +213,12 @@ impl Player {
     }
 }
 
-fn play_on(handle: &OutputStreamHandle, path: &PathBuf, volume: f32, looped: bool) -> anyhow::Result<Sink> {
+fn play_on(
+    handle: &OutputStreamHandle,
+    path: &PathBuf,
+    volume: f32,
+    looped: bool,
+) -> anyhow::Result<Sink> {
     let sink = Sink::try_new(handle)?;
     sink.set_volume(volume);
     let file = BufReader::new(File::open(path)?);
@@ -214,7 +243,10 @@ pub struct Devices {
 pub fn list_devices() -> Devices {
     let host = rodio::cpal::default_host();
     let names = |it: Option<Vec<rodio::cpal::Device>>| -> Vec<String> {
-        it.unwrap_or_default().iter().filter_map(|d| d.name().ok()).collect()
+        it.unwrap_or_default()
+            .iter()
+            .filter_map(|d| d.name().ok())
+            .collect()
     };
     Devices {
         outputs: names(host.output_devices().ok().map(|i| i.collect())),

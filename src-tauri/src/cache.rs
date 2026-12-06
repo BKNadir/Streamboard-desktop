@@ -82,7 +82,11 @@ pub fn info(dir: &Path) -> CacheInfo {
             }
         }
     }
-    CacheInfo { dir: dir.display().to_string(), count, bytes }
+    CacheInfo {
+        dir: dir.display().to_string(),
+        count,
+        bytes,
+    }
 }
 
 pub fn clear(dir: &Path) -> anyhow::Result<()> {
@@ -106,6 +110,8 @@ mod tests {
         let a = path_for(d, "https://x.com/son.WAV?v=2");
         assert!(a.to_string_lossy().ends_with(".wav"));
         assert_eq!(a, path_for(d, "https://x.com/son.WAV?v=2"));
-        assert!(path_for(d, "https://x.com/play?id=3").to_string_lossy().ends_with(".mp3"));
+        assert!(path_for(d, "https://x.com/play?id=3")
+            .to_string_lossy()
+            .ends_with(".mp3"));
     }
 }
